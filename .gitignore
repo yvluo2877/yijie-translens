@@ -1,0 +1,60 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+*.egg
+.eggs/
+
+# 虚拟环境
+venv/
+env/
+.venv/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# 用户配置（含 API 密钥，绝不提交）
+config.json
+
+# 运行时数据：翻译缓存库 / 用户词典备份
+data/*.db
+data/*.db-shm
+data/*.db-wal
+data/*.bak*
+
+# 日志
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ===== 构建产物（体积大，走 Releases） =====
+build/
+dist/
+发布/
+release/
+*.spec.bak
+*.manifest
+*.pkg
+
+# ===== 开发过程临时文件 =====
+# tools/ 下下划线开头的是临时调试脚本；截图里可能带个人桌面内容，一律不进仓库
+tools/_*
+shots/
+/*.png
+/*.jpg
+/*.txt
+
+# 内部交接文档（个人工作记录，不公开）
+接手进度总结.md
+
+# 开发过程残留：OCR 预览样本 / 旧版图标备份
+preview.json
+assets/logo_old_backup.png
+assets/logo_preview.png
