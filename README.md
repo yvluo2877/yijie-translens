@@ -2,6 +2,11 @@
 
 [中文](README.md) | [English](README_EN.md)
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.8%2B-3776AB.svg)](https://www.python.org/)
+[![Platform](https://img.shields.io/badge/Platform-Windows-0078D4.svg)]()
+[![Version](https://img.shields.io/badge/Version-3.0.0-2ea44f.svg)](CHANGELOG.md)
+
 > 实时屏幕翻译工具 · 面向游戏 / 视频 / 网页场景
 
 自动捕获屏幕文字 → OCR 识别 → 翻译 → 覆盖显示在原文位置。支持全屏 / 应用窗口 / 选区三种翻译模式，集成 AI 翻译引擎，提供丰富的性能与界面自定义选项。
@@ -89,8 +94,8 @@ DXGI Desktop Duplication 截图 + 脏矩形增量 OCR + 多尺度识别 + 时空
 
 ```bash
 # 1. 克隆仓库
-git clone https://github.com/chen18924/shiyi-overlay-trans.git
-cd shiyi-overlay-trans
+git clone https://github.com/yvluo2877/yijie-translens.git
+cd yijie-translens
 
 # 2. 安装依赖
 pip install -r requirements.txt

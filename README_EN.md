@@ -2,6 +2,11 @@
 
 [中文](README.md) | [English](README_EN.md)
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.8%2B-3776AB.svg)](https://www.python.org/)
+[![Platform](https://img.shields.io/badge/Platform-Windows-0078D4.svg)]()
+[![Version](https://img.shields.io/badge/Version-3.0.0-2ea44f.svg)](CHANGELOG.md)
+
 > Real-time screen translation tool · for games / videos / web pages
 
 Automatically captures on-screen text → OCR recognition → translation → overlay display at original position. Supports three translation modes (fullscreen / application window / region), integrates AI translation engine, and provides rich performance and UI customization options.
@@ -74,8 +79,8 @@ Download `TransLens.exe` from [Releases](../../releases) and double-click to run
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/chen18924/shiyi-overlay-trans.git
-cd shiyi-overlay-trans
+git clone https://github.com/yvluo2877/yijie-translens.git
+cd yijie-translens
 
 # 2. Install dependencies
 pip install -r requirements.txt
