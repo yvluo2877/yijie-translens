@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "shiyi"
-version = "3.0.0"
+version = "3.10"
 description = "ShiYi - Real-time screen translation tool for games, videos, and web pages"
 readme = "README.md"
 requires-python = ">=3.8"

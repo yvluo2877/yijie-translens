@@ -2,14 +2,15 @@
 
 import os
 
-from PySide6.QtCore import Qt, QTimer, QSize, QRect, QPropertyAnimation, QEasingCurve, Signal
+from PySide6.QtCore import Qt, QTimer, QSize, QRect, QEvent, QPropertyAnimation, QEasingCurve, Signal
 from PySide6.QtGui import (QFont, QColor, QPainter, QPen, QBrush, QPixmap, QIcon,
                            QLinearGradient, QAction, QGuiApplication)
 from PySide6.QtWidgets import (
     QWidget, QLabel, QVBoxLayout, QPushButton, QComboBox, QHBoxLayout,
     QSystemTrayIcon, QMenu, QFrame, QRadioButton, QButtonGroup,
-    QInputDialog, QMessageBox, QLineEdit, QDialog, QApplication,
-    QGridLayout, QCheckBox, QSlider, QScrollArea, QSizePolicy
+    QMessageBox, QLineEdit, QDialog, QApplication,
+    QGridLayout, QCheckBox, QSlider, QScrollArea, QSizePolicy,
+    QListWidget
 )
 
 from shiyi.config import config, save_config, DEFAULT_CONFIG, PRESETS, RES_DIR
@@ -48,10 +49,10 @@ except ImportError:
 # ============================================================
 # 对话框辅助：修复 WA_TranslucentBackground 主窗口弹出黑窗问题
 # ============================================================
-# 根因：主窗口设置了 WA_TranslucentBackground，导致其子 QMessageBox /
-# QInputDialog 在 Windows DWM 中被当作透明窗口渲染 → 显示为黑色。
-# 解决：对话框仍挂在父窗口下（保持模态 & 置顶），但通过强制清除透明
-#       属性 + 应用不透明背景样式来覆盖继承的透明渲染。
+# 根因：主窗口设置了 WA_TranslucentBackground，弹窗继承后会被 DWM 当作
+# 透明窗口渲染 → 黑块；原生 QInputDialog + QComboBox 弹层还会留下隐藏的
+# 置顶辅助窗口。解决：强制清除透明属性 + 不透明样式；窗口选择改用自绘
+# QListWidget 对话框，不再使用 QComboBox 弹层。
 
 _DIALOG_QSS = T.dialog_qss()
 
@@ -83,8 +84,10 @@ def _force_opaque_topmost(dlg):
     注意：PySide6 中 QPalette 的枚举属性名变为小写（QPalette.Window →
     QPalette.window），直接用 setStyleSheet 设置背景即可，无需 QPalette。
     """
-    # 关键：在 show() 之前设置 flags（包含置顶），避免运行中改 flags
-    dlg.setWindowFlags(dlg.windowFlags() | Qt.WindowStaysOnTopHint | Qt.Window)
+    # 关键：在 show() 之前设置 flags（包含置顶），避免运行中改 flags。
+    # 不要再 OR Qt.Window：Dialog 与 Window 同时置位会让窗口类型变成非法组合，
+    # Qt 为 QComboBox 弹窗创建的 SaveBits 辅助窗口关闭后仍带 WS_EX_TOPMOST。
+    dlg.setWindowFlags(dlg.windowFlags() | Qt.Dialog | Qt.WindowStaysOnTopHint)
     dlg.setAttribute(Qt.WA_TranslucentBackground, False)
     dlg.setAttribute(Qt.WA_NoSystemBackground, False)
     dlg.setAutoFillBackground(True)
@@ -141,25 +144,70 @@ def _show_message_box(parent, icon, title, text, buttons=QMessageBox.Ok, default
     msg.setDefaultButton(default)
     _force_opaque_topmost(msg)
     _center_dialog_on_parent(msg, parent)
-    return msg.exec()
+    try:
+        return msg.exec()
+    finally:
+        msg.deleteLater()
 
 
-def _show_input_dialog(parent, title, label, items=None, default=0, editable=False):
-    """包装 QInputDialog：独立顶层窗口 + 置顶 + 不透明背景"""
-    dlg = QInputDialog(parent=None)
-    dlg.setWindowTitle(title)
-    dlg.setLabelText(label)
-    if items is not None:
-        dlg.setComboBoxItems(items)
-        # 关键：让 ComboBox 不可编辑（与 editable 参数语义一致）
-        # PySide6 中 setComboBoxItems 默认会让 ComboBox 可编辑，需显式关闭
-        dlg.setComboBoxEditable(editable)
-        if items and 0 <= default < len(items):
-            dlg.setTextValue(items[default])
-    _force_opaque_topmost(dlg)
-    _center_dialog_on_parent(dlg, parent)
-    result = dlg.exec()
-    return dlg.textValue(), result == QDialog.Accepted
+class WindowPickerDialog(QDialog):
+    """自绘窗口选择对话框：不用 QComboBox 弹窗，避免黑块与隐藏置顶辅助窗口。
+
+    列表项带序号，重名窗口也能精确映射到对应 HWND；取消 / Esc /
+    右上角关闭都走 QDialog.reject()，不留下任何后台顶层窗口。
+    """
+
+    def __init__(self, parent, windows):
+        super().__init__(parent)
+        self._windows = list(windows)
+        self.setWindowTitle(tr('选择应用窗口'))
+        self.setObjectName('windowPickerDialog')
+        _force_opaque_topmost(self)
+        self.setWindowFlag(Qt.WindowCloseButtonHint, True)
+        self.resize(430, 380)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(18, 16, 18, 16)
+        lay.setSpacing(12)
+
+        tip = QLabel(tr('请选择要翻译的窗口：'))
+        tip.setFont(T.font(10))
+        lay.addWidget(tip)
+
+        self.list_widget = QListWidget()
+        self.list_widget.setFont(T.font(9))
+        # 序号保证同标题窗口的显示项唯一；真实映射走 currentRow，不靠标题反查
+        for idx, (_hwnd, title) in enumerate(self._windows):
+            self.list_widget.addItem(f'{idx + 1:02d}. {title}')
+        if self._windows:
+            self.list_widget.setCurrentRow(0)
+        self.list_widget.itemDoubleClicked.connect(lambda _item: self.accept())
+        lay.addWidget(self.list_widget, 1)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        btn_cancel = QPushButton(tr('取消'))
+        btn_cancel.setFont(T.font(9))
+        btn_cancel.clicked.connect(self.reject)
+        btn_ok = QPushButton(tr('确定'))
+        btn_ok.setFont(T.font(9))
+        btn_ok.setDefault(True)
+        btn_ok.clicked.connect(self.accept)
+        btn_row.addWidget(btn_cancel)
+        btn_row.addWidget(btn_ok)
+        lay.addLayout(btn_row)
+
+        _center_dialog_on_parent(self, parent)
+
+    def selected_index(self):
+        return self.list_widget.currentRow()
+
+    def exec(self):
+        try:
+            return super().exec()
+        finally:
+            self.close()
+            self.deleteLater()
 
 
 from shiyi.worker import TranslationWorker, reset_dedup_state, prepare_single_capture
@@ -620,7 +668,7 @@ class SettingsPanel(QFrame):
 
         self._provider_btns = {}
         self._nav_buttons = {}
-        self._fit_pending = False
+        self._fit_generation = 0
         self._current_tab = 'general'
         self.current_provider = config.get('translation_source', 'baidu')
 
@@ -719,9 +767,11 @@ class SettingsPanel(QFrame):
 
         # ============== 右侧内容区（滚动） ==============
         scroll = QScrollArea()
+        scroll.setObjectName('settingsScroll')
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setStyleSheet(T.scrollbar_qss())
+        self._settings_scroll = scroll
 
         content_frame = QFrame()
         content_frame.setStyleSheet('background: transparent;')
@@ -790,6 +840,41 @@ class SettingsPanel(QFrame):
             self.tab_title.setText(tr('界面'))
             self._build_ui_tab()
         self._fit_content()
+        self._install_settings_wheel_filter()
+
+    def _install_settings_wheel_filter(self):
+        """把内容区所有控件的滚轮交给右侧 QScrollArea。
+
+        滑块 / 下拉框默认会吃掉滚轮（改自己的值），用户会觉得右侧“滚不动”。
+        安装到每个子控件而不是父容器：Qt 事件过滤器只观察直接挂靠的对象。
+        """
+        scroll = getattr(self, '_settings_scroll', None)
+        if scroll is None:
+            return
+        frame = self.content_container.parentWidget()
+        if frame is None:
+            return
+        for widget in [frame] + frame.findChildren(QWidget):
+            if widget is scroll.viewport():
+                continue
+            try:
+                widget.removeEventFilter(self)
+                widget.installEventFilter(self)
+            except Exception:
+                pass
+
+    def eventFilter(self, obj, event):
+        # Ctrl+滚轮留给滑块做精细调节；普通滚轮统一滚动右侧内容
+        if (event.type() == QEvent.Wheel
+                and not (event.modifiers() & Qt.ControlModifier)
+                and getattr(self, '_settings_scroll', None) is not None):
+            scroll = self._settings_scroll
+            frame = self.content_container.parentWidget()
+            in_content = (obj is frame or (frame is not None and frame.isAncestorOf(obj)))
+            if in_content and obj is not scroll.viewport():
+                QApplication.sendEvent(scroll.viewport(), event)
+                return True
+        return super().eventFilter(obj, event)
 
     def _fit_content(self):
         """把滚动内容区的最小高度顶到 sizeHint。
@@ -798,28 +883,35 @@ class SettingsPanel(QFrame):
         而可换行标签的 minimumSizeHint 高度接近 0 —— 内容一多整页会被压扁
         （卡片被挤成一条、文字高度变 0）。这里显式钉住高度即可。
 
-        新建的控件要等一轮事件循环才有正确的 sizeHint，所以再补一次延迟重算。
+        旧实现用 _fit_pending 丢弃重入：连续切页签 / 缩放时新页签会沿用上一页
+        的高度，导致内容被裁剪、滚动条消失。改为带代号的延迟重算，后一次
+        请求一定覆盖前一次。
         """
-        if self._fit_pending:
-            return
-        self._fit_pending = True
+        self._fit_generation = getattr(self, '_fit_generation', 0) + 1
+        generation = self._fit_generation
         self._do_fit()
-        QTimer.singleShot(0, self._do_fit_deferred)
+        QTimer.singleShot(0, lambda: self._do_fit_deferred(generation))
 
     def _do_fit(self):
         frame = self.content_container.parentWidget()
         if frame is None:
             return
-        frame.setMinimumHeight(0)
         lay = frame.layout()
-        if lay is not None:
-            lay.invalidate()
-            lay.activate()
-        frame.setMinimumHeight(frame.sizeHint().height())
+        # 滚动条出现后 viewport 变窄，换行高度可能再变；迭代到高度稳定。
+        for _ in range(4):
+            old = frame.minimumHeight()
+            frame.setMinimumHeight(0)
+            if lay is not None:
+                lay.invalidate()
+                lay.activate()
+            hint = frame.sizeHint().height()
+            frame.setMinimumHeight(hint)
+            if hint == old and frame.height() == hint:
+                break
 
-    def _do_fit_deferred(self):
-        self._fit_pending = False
-        self._do_fit()
+    def _do_fit_deferred(self, generation):
+        if generation == getattr(self, '_fit_generation', 0):
+            self._do_fit()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -2507,15 +2599,16 @@ class SettingsWindow(QWidget):
         if not windows:
             _show_message_box(self, QMessageBox.Information, tr('提示'), tr('未找到可用窗口'))
             return
-        titles = [t[1] for t in windows]
-        title, ok = _show_input_dialog(
-            self, tr('选择应用窗口'), tr('请选择要翻译的窗口：'), items=titles, default=0, editable=False
-        )
-        if ok and title:
-            for hwnd, t in windows:
-                if t == title:
-                    self.target_hwnd = hwnd
-                    break
+        dlg = WindowPickerDialog(self, windows)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        index = dlg.selected_index()
+        if not (0 <= index < len(windows)):
+            return
+        hwnd, title = windows[index]
+        self.target_hwnd = hwnd
+        self.status_label.setText(
+            tr('已绑定窗口: {title}  点击「开始翻译」', title=title))
 
     def pick_steam_window(self):
         """自动查找并绑定 Steam 窗口（创意工坊/商店页面）"""

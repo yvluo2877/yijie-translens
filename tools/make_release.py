@@ -17,7 +17,7 @@ PROJ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIST = os.path.join(PROJ, 'dist', '译界')
 RELEASE = os.path.join(PROJ, 'release')
 STAGE = os.path.join(PROJ, 'build', 'stage', '译界')
-VERSION = '3.0.0'
+VERSION = '3.10'
 # 交付目录：压缩包与说明书放在同一个文件夹，方便整体拷走
 OUT_DIR = os.path.join(PROJ, '发布', f'译界-TransLens-v{VERSION}')
 # 压缩包名直接提示「先看使用说明」，减少对方不看文档就被拦截吓退的情况

@@ -6,11 +6,15 @@ from PySide6.QtCore import Qt, QTimer, Signal, QPoint
 from PySide6.QtGui import QFont, QGuiApplication
 from PySide6.QtWidgets import (
     QWidget, QLabel, QVBoxLayout, QHBoxLayout, QGridLayout, QFrame,
-    QScrollArea, QSizePolicy, QPushButton
+    QScrollArea, QSizePolicy, QPushButton, QToolTip
 )
 
-from shiyi.capture import exclude_from_capture
+from shiyi.capture import (
+    capture_exclusion_enabled, capture_exclusion_status,
+    exclude_from_capture, set_capture_exclusion,
+)
 from shiyi.config import config, save_config
+from shiyi.i18n import tr
 from shiyi.ui import theme as T
 from shiyi.ui.collapse import CollapseHandle, STRIP_W
 from shiyi.ui.widgets import HudPanel
@@ -62,6 +66,36 @@ class ClearChip(QWidget):
         self.hide()
 
 
+class CaptureChip(QWidget):
+    """防截屏开关：独立于穿透面板的顶层窗口，穿透时也能点。"""
+
+    clicked = Signal()
+
+    W, H = 100, 24
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowFlags(
+            Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint | Qt.Tool
+            | Qt.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WA_NoSystemBackground, True)
+        self.setFixedSize(self.W, self.H)
+        self.setCursor(Qt.PointingHandCursor)
+
+        self.btn = QPushButton('防截屏：开', self)
+        self.btn.setGeometry(0, 0, self.W, self.H)
+        self.btn.setCursor(Qt.PointingHandCursor)
+        self.btn.setFont(T.font(8, bold=True))
+        self.btn.setStyleSheet(T.btn_hud(radius=self.H // 2, pad='0 6px'))
+        self.btn.clicked.connect(self.clicked.emit)
+        self.hide()
+
+    def show_status(self, text, tooltip):
+        self.btn.setText(text)
+        self.setToolTip(tooltip)
+
+
 class TranslationPage(QWidget):
     """左侧固定阅读页：字号 smaller，内容按批次合并去重后整页展示。"""
 
@@ -85,6 +119,9 @@ class TranslationPage(QWidget):
         self._spin_timer.setInterval(140)
         self._spin_timer.timeout.connect(self._on_spin)
         self._build()
+        # 防截屏按钮：独立顶层窗口，鼠标穿透模式下仍可点击
+        self._capture_chip = CaptureChip(self)
+        self._capture_chip.clicked.connect(self._on_capture_toggled)
         # 左侧折叠条：默认收起，只剩一个 ▶ 箭头
         self._active = False
         self._collapse = CollapseHandle(
@@ -143,6 +180,8 @@ class TranslationPage(QWidget):
             exclude_from_capture(self)
             if hasattr(self, '_clear_chip'):
                 QTimer.singleShot(0, self._sync_clear_chip)
+            if hasattr(self, '_capture_chip'):
+                QTimer.singleShot(0, self._sync_capture_chip)
 
     def set_opaque(self, on, save=True):
         """切换译文页背景：深空蓝实底 / 深空蓝半透明。"""
@@ -277,6 +316,7 @@ class TranslationPage(QWidget):
             self._clear_chip.show()
             exclude_from_capture(self._clear_chip)
         self._clear_chip.raise_()
+        self._sync_capture_chip()
 
     def _place_clear_chip(self):
         """贴在「共 N 段」左侧，垂直居中对齐。"""
@@ -287,11 +327,53 @@ class TranslationPage(QWidget):
         cy = anchor.y() + (self.count_lbl.height() - self._clear_chip.height()) // 2
         self._clear_chip.move(cx, cy)
 
+    # ---------- 防截屏按钮 ----------
+
+    def _sync_capture_chip(self):
+        """面板可见时露出开关；状态文字来自实际 Win32 affinity。"""
+        if not hasattr(self, '_capture_chip'):
+            return
+        if not self.isVisible():
+            self._capture_chip.hide()
+            return
+        if not self._capture_chip.isVisible():
+            self._capture_chip.show()
+        self._place_capture_chip()
+        self._capture_chip.raise_()
+        # show 后 native handle 才稳定，先按当前开关写一次 affinity
+        exclude_from_capture(self._capture_chip)
+        key, label, tip = capture_exclusion_status(self._capture_chip)
+        self._capture_chip.show_status(label, tip)
+
+    def _place_capture_chip(self):
+        """放在清空按钮左侧；清空按钮隐藏时贴在计数左侧。"""
+        if not self._capture_chip.isVisible():
+            return
+        anchor_chip = self._clear_chip if self._clear_chip.isVisible() else self.count_lbl
+        anchor = anchor_chip.mapToGlobal(QPoint(0, 0))
+        cx = anchor.x() - self._capture_chip.width() - 8
+        count_anchor = self.count_lbl.mapToGlobal(QPoint(0, 0))
+        cy = count_anchor.y() + (self.count_lbl.height() - self._capture_chip.height()) // 2
+        self._capture_chip.move(cx, cy)
+
+    def _on_capture_toggled(self):
+        set_capture_exclusion(not capture_exclusion_enabled())
+        # 中央管理器已同步所有登记过的浮层，这里只刷新入口文案与提示
+        exclude_from_capture(self._capture_chip)
+        key, label, tip = capture_exclusion_status(self._capture_chip)
+        self._capture_chip.show_status(label, tip)
+        self._refresh_hint()
+        if key in ('unavailable', 'compatible'):
+            pos = self._capture_chip.mapToGlobal(QPoint(self._capture_chip.width() // 2,
+                                                       self._capture_chip.height()))
+            QToolTip.showText(pos, tip, self._capture_chip)
+
     def _build_scroll(self):
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.scroll.setStyleSheet(T.hud_scrollbar_qss())
         self.content = QWidget()
         self.content.setStyleSheet('background: transparent;')
@@ -302,6 +384,58 @@ class TranslationPage(QWidget):
         self.scroll.setWidget(self.content)
         self.scroll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         return self.scroll
+
+    def _fit_scroll_content(self):
+        """把正文容器最小高度钉到内容 sizeHint。
+
+        换行 QLabel 的 minimumHeight 接近 0；QScrollArea(widgetResizable=True)
+        会把容器压到 viewport 高度，结果所有段落挤成一行、滚动条范围为 0。
+        """
+        self._scroll_fit_generation = getattr(self, '_scroll_fit_generation', 0) + 1
+        generation = self._scroll_fit_generation
+        self._do_fit_scroll()
+        QTimer.singleShot(0, lambda: self._do_fit_scroll_deferred(generation))
+
+    def _do_fit_scroll(self):
+        lay = self.content_layout
+        for _ in range(4):
+            old = self.content.minimumHeight()
+            self.content.setMinimumHeight(0)
+            lay.invalidate()
+            lay.activate()
+            # QLabel(sizeHint) 给出的是"理想宽度"下的高度，直接拿它当内容高度
+            # 会在宽面板里多出上千像素空白。按当前实际宽度问 heightForWidth。
+            hint = self._content_height_hint()
+            self.content.setMinimumHeight(hint)
+            if hint == old and self.content.height() == hint:
+                break
+
+    def _content_height_hint(self):
+        lay = self.content_layout
+        margins = lay.contentsMargins()
+        total = margins.top() + margins.bottom()
+        count = 0
+        for i in range(lay.count()):
+            widget = lay.itemAt(i).widget()
+            if widget is None:
+                continue  # 末尾 addStretch 不占固定高度
+            if count:
+                total += lay.spacing()
+            if widget.hasHeightForWidth():
+                height = widget.heightForWidth(widget.width())
+            else:
+                height = widget.sizeHint().height()
+            total += max(height, widget.minimumSizeHint().height())
+            count += 1
+        return total
+
+    def _do_fit_scroll_deferred(self, generation):
+        if generation == getattr(self, '_scroll_fit_generation', 0):
+            self._do_fit_scroll()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_scroll_content()
 
     def _build_overlay(self):
         """加载遮罩：深色底 + 大号转圈，确保不会被游戏画面吞掉。"""
@@ -357,6 +491,7 @@ class TranslationPage(QWidget):
         self._refresh_count()
         self._sync_tab()
         self._sync_clear_chip()
+        self._fit_scroll_content()
 
     # ---------- 加载状态 ----------
 
@@ -389,12 +524,18 @@ class TranslationPage(QWidget):
 
     def _refresh_hint(self):
         mode = '深蓝实底' if self._opaque else '深蓝半透明'
+        _, cap_label, _ = capture_exclusion_status(
+            getattr(self, '_capture_chip', None))
+        cap = '防截屏开' if cap_label.startswith('防截屏：开') else (
+            '防截屏不可用' if '不可用' in cap_label else '防截屏关')
         if self._passthrough:
             self.hint_lbl.setText(
-                '鼠标穿透中（不挡 Steam）· %s · 悬浮球右键可切回可交互' % mode)
+                tr('鼠标穿透中（不挡 Steam）· {mode} · {cap} · 悬浮球右键可切回可交互',
+                   mode=mode, cap=cap))
         else:
             self.hint_lbl.setText(
-                '可交互：可选中/滚动译文 · %s · 悬浮球右键可切回穿透' % mode)
+                tr('可交互：可选中/滚动译文 · {mode} · {cap} · 悬浮球右键可切回穿透',
+                   mode=mode, cap=cap))
 
     def _refresh_count(self):
         self.count_lbl.setText('共 %d 段 · API %d 次' % (len(self._items), self._api_calls))
@@ -416,6 +557,7 @@ class TranslationPage(QWidget):
         self.scroll.verticalScrollBar().setValue(0)
         if hasattr(self, '_clear_chip'):
             self._sync_clear_chip()
+        self._fit_scroll_content()
 
     def place(self, x=0, y=0, w=0, h=0):
         """固定在屏幕左侧，避开左侧折叠条与右侧风险卡片。"""
@@ -428,8 +570,11 @@ class TranslationPage(QWidget):
         py = screen.y() + max(14, (screen.height() - height) // 2)
         self.setGeometry(int(px), int(py), int(width), int(height))
         self._collapse.reposition()
+        self._fit_scroll_content()
         if hasattr(self, '_clear_chip'):
             QTimer.singleShot(0, self._place_clear_chip)
+        if hasattr(self, '_capture_chip'):
+            QTimer.singleShot(0, self._sync_capture_chip)
 
     # ---------- 折叠 ----------
 
@@ -454,6 +599,7 @@ class TranslationPage(QWidget):
             self.hide()
         self._sync_tab()
         self._sync_clear_chip()
+        self._sync_capture_chip()
 
     def _sync_tab(self):
         """箭头是否可见 / 是否高亮（收起时还有内容或正在翻译就亮琥珀色）。"""
@@ -474,6 +620,7 @@ class TranslationPage(QWidget):
             self.hide()
         self._sync_tab()
         self._sync_clear_chip()
+        self._sync_capture_chip()
 
     def show_keep(self):
         """停止翻译后保留本页（不清空内容），用于创意工坊继续点 AI 分析。"""
@@ -485,6 +632,7 @@ class TranslationPage(QWidget):
             exclude_from_capture(self)
         self._sync_tab()
         self._sync_clear_chip()
+        self._sync_capture_chip()
 
     def bring_to_front(self):
         """强制显示并提到最前（含 Win32 TOPMOST），用于排查「看不见」。"""
@@ -502,16 +650,21 @@ class TranslationPage(QWidget):
         exclude_from_capture(self)
         self._sync_tab()
         self._sync_clear_chip()
+        self._sync_capture_chip()
 
     def hide_page(self):
         self._active = False
         self.hide()
         self._collapse.hide_tab()
         self._clear_chip.hide()
+        if hasattr(self, '_capture_chip'):
+            self._capture_chip.hide()
 
     def closeEvent(self, event):
-        # 箭头与清空按钮都是独立顶层窗口，不随父窗口自动关闭
+        # 箭头、清空按钮与防截屏开关都是独立顶层窗口，不随父窗口自动关闭
         self._collapse.tab.close()
         if hasattr(self, '_clear_chip'):
             self._clear_chip.close()
+        if hasattr(self, '_capture_chip'):
+            self._capture_chip.close()
         super().closeEvent(event)

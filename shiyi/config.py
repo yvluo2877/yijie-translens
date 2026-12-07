@@ -233,6 +233,8 @@ DEFAULT_CONFIG = {
     'reading_panel_width': 560,   # 汇总页宽度（px）
     'reading_passthrough': True,  # 汇总页鼠标穿透（不挡 Steam 操作）
     'reading_opaque_background': False,  # 汇总页深蓝实底（关掉为深蓝半透明，与风险面板同色）
+    # 防截屏：默认保持原行为（浮层不进截图/录屏），可在译文页一键关闭
+    'capture_exclusion': True,
     'reading_collapsed': True,    # 译文汇总默认收起（左侧细长条箭头）
 
     # 界面默认值版本号：用来把新的默认值推给老用户一次（见 load_config）

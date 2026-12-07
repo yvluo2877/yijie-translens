@@ -597,6 +597,15 @@ def dialog_qss():
             color: {INK};
         }}
         QComboBox::drop-down {{ border: none; }}
+        QListWidget {{
+            background: {WHITE};
+            border: 1px solid {LINE};
+            border-radius: {R_SM}px;
+            color: {INK};
+            padding: 4px;
+        }}
+        QListWidget::item {{ padding: 6px 8px; border-radius: {R_SM}px; }}
+        QListWidget::item:selected {{ background: {BLUE_100}; color: {BLUE_800}; }}
         QLineEdit {{
             background: {WHITE};
             border: 1px solid {LINE};

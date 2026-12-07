@@ -3,10 +3,14 @@
 import ctypes
 import hashlib
 import os
+import sys
 import threading
+import weakref
 from ctypes import wintypes
 import numpy as np
 from mss import mss
+
+from shiyi.config import config, save_config
 
 user32 = ctypes.windll.user32
 kernel32 = ctypes.windll.kernel32
@@ -274,16 +278,180 @@ def make_click_through(widget):
     user32.SetWindowLongW(hwnd, GWL_EXSTYLE, new_style)
 
 
+# ============================================================
+# 统一防截屏状态：所有翻译浮层共用，主窗口不接进来
+# ============================================================
+# WDA_EXCLUDEFROMCAPTURE 需要 Win10 2004 / build 19041+。
+# 老系统或调用失败时回退 WDA_MONITOR（截图里变黑块），绝不假装"已开启"。
+
+_WDA_NONE = 0x00000000
+_WDA_MONITOR = 0x00000001
 _WDA_EXCLUDEFROMCAPTURE = 0x00000011
+
+_capture_enabled = bool(config.get('capture_exclusion', True))
+_capture_mode = 'unknown'
+_capture_note = ''
+_capture_widgets = weakref.WeakSet()
+_affinity_user32 = None
+
+if sys.platform == 'win32':
+    try:
+        _affinity_user32 = ctypes.WinDLL('user32', use_last_error=True)
+        _affinity_user32.SetWindowDisplayAffinity.restype = wintypes.BOOL
+        _affinity_user32.SetWindowDisplayAffinity.argtypes = (wintypes.HWND, wintypes.DWORD)
+        _affinity_user32.GetWindowDisplayAffinity.restype = wintypes.BOOL
+        _affinity_user32.GetWindowDisplayAffinity.argtypes = (
+            wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+    except Exception:
+        _affinity_user32 = None
+
+
+def _is_offscreen():
+    return os.environ.get('QT_QPA_PLATFORM') == 'offscreen'
+
+
+def _supports_exclude():
+    if sys.platform != 'win32' or _affinity_user32 is None:
+        return False
+    try:
+        ver = sys.getwindowsversion()
+        return ver.major > 10 or (ver.major == 10 and ver.build >= 19041)
+    except Exception:
+        return False
+
+
+def _set_affinity(hwnd, value):
+    if _affinity_user32 is None:
+        return False, 'Win32 API 不可用'
+    try:
+        ok = bool(_affinity_user32.SetWindowDisplayAffinity(hwnd, value))
+        if not ok:
+            code = ctypes.get_last_error()
+            ctypes.set_last_error(0)
+            return False, code
+        return True, 0
+    except Exception as exc:
+        return False, str(exc)
+
+
+def _query_affinity(widget):
+    """读取窗口当前的 Win32 affinity；失败返回 None。"""
+    if widget is None or _is_offscreen() or _affinity_user32 is None:
+        return None
+    try:
+        hwnd = int(widget.winId())
+        if not hwnd:
+            return None
+        value = wintypes.DWORD()
+        if _affinity_user32.GetWindowDisplayAffinity(hwnd, ctypes.byref(value)):
+            return int(value.value)
+    except Exception:
+        pass
+    return None
+
+
+def _apply_capture_exclusion(widget):
+    """把当前全局开关应用到单个浮层窗口。"""
+    global _capture_mode, _capture_note
+    if widget is None:
+        return False
+    if _is_offscreen():
+        _capture_mode = 'exclude' if _capture_enabled else 'none'
+        return True
+    try:
+        hwnd = int(widget.winId())
+    except Exception:
+        return False
+    if not hwnd:
+        return False
+
+    if not _capture_enabled:
+        ok, err = _set_affinity(hwnd, _WDA_NONE)
+        err = str(err)
+        if ok:
+            _capture_mode = 'none'
+            _capture_note = ''
+        else:
+            _capture_mode = 'unavailable'
+            _capture_note = f'恢复 WDA_NONE 失败（{err}）'
+        return bool(ok)
+
+    if _supports_exclude():
+        ok, err = _set_affinity(hwnd, _WDA_EXCLUDEFROMCAPTURE)
+        err = str(err)
+        if ok:
+            _capture_mode = 'exclude'
+            _capture_note = ''
+            return True
+    else:
+        err = '当前 Windows 版本不支持 WDA_EXCLUDEFROMCAPTURE（需 Win10 2004+）'
+
+    # 安全回退：截图中显示黑块，至少不泄露译文
+    ok, err2 = _set_affinity(hwnd, _WDA_MONITOR)
+    err2 = str(err2)
+    if ok:
+        _capture_mode = 'monitor'
+        _capture_note = err + '；已回退为截图时显示黑块'
+        return True
+    _capture_mode = 'unavailable'
+    _capture_note = err + f'；兼容回退也失败（{err2}）'
+    return False
 
 
 def exclude_from_capture(widget):
-    """让覆盖层不出现在屏幕截图/录屏里（Win10 2004+）
+    """按当前全局开关设置浮层窗口的 Win32 显示亲和性。
 
-    否则 DXGI 截屏会把我们自己的译文当成画面内容重新 OCR。
+    所有翻译浮层（译文页、覆盖层、风险面板、悬浮球、折叠箭头、清空按钮等）
+    都调用这里；打开时写入 WDA_EXCLUDEFROMCAPTURE，关闭时恢复 WDA_NONE。
     """
     try:
-        hwnd = int(widget.winId())
-        return bool(user32.SetWindowDisplayAffinity(hwnd, _WDA_EXCLUDEFROMCAPTURE))
-    except Exception:
-        return False
+        if widget is not None:
+            _capture_widgets.add(widget)
+    except TypeError:
+        pass
+    return _apply_capture_exclusion(widget)
+
+
+def capture_exclusion_enabled():
+    return bool(_capture_enabled)
+
+
+def set_capture_exclusion(enabled, save=True):
+    """切换防截屏并同步到所有已登记的浮层窗口。"""
+    global _capture_enabled
+    _capture_enabled = bool(enabled)
+    config['capture_exclusion'] = _capture_enabled
+    if save:
+        save_config(config)
+    for widget in list(_capture_widgets):
+        try:
+            _apply_capture_exclusion(widget)
+        except Exception:
+            pass
+    return _capture_mode
+
+
+def capture_exclusion_status(widget=None):
+    """返回 (状态键, 按钮文字, 提示文案)。
+
+    状态同时看最近一次 Win32 调用结果和实际 affinity：调用失败时 affinity
+    可能还是上一次成功留下的旧值，不能据此显示"已开启"。
+    """
+    if _capture_mode == 'unavailable':
+        return ('unavailable', '防截屏：不可用',
+                _capture_note or '无法确认 Win32 防截屏状态')
+    actual = _query_affinity(widget)
+    mode = actual if actual is not None else (
+        {'exclude': _WDA_EXCLUDEFROMCAPTURE,
+         'monitor': _WDA_MONITOR,
+         'none': _WDA_NONE}.get(_capture_mode))
+
+    if _capture_enabled:
+        if mode == _WDA_EXCLUDEFROMCAPTURE:
+            return 'on', '防截屏：开', '浮层不会出现在截图 / 录屏中'
+        if mode == _WDA_MONITOR:
+            return 'compatible', '防截屏：开（兼容）', _capture_note or '当前系统回退为截图时显示黑块'
+        return 'unavailable', '防截屏：不可用', _capture_note or '无法确认 Win32 防截屏状态'
+    if mode == _WDA_NONE or mode is None:
+        return 'off', '防截屏：关', '浮层可被截图 / 录屏捕捉'
+    return 'unavailable', '防截屏：不可用', _capture_note or '无法恢复 WDA_NONE'

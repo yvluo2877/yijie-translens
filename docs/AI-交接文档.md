@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 是什么 | Windows 实时屏幕翻译工具（截屏 → OCR → 翻译 → 回显） |
-| 名字 | 「译界」/ TransLens，包名 `shiyi`，版本 3.0.0 |
+| 名字 | 「译界」/ TransLens，包名 `shiyi`，版本 3.10 |
 | 技术栈 | PySide6（Qt6）+ RapidOCR/ONNX + DXGI 截图 + SQLite 缓存 |
 | 入口 | `python -m shiyi`，代码入口 `shiyi/__main__.py` |
 | 规模 | 源码约 1.7 万行，35 个 Python 文件 |
@@ -105,7 +105,7 @@
 | `data/translate_cache.db` | SQLite 翻译缓存（运行时生成，gitignore） |
 | `shiyi.spec` | PyInstaller **单文件**配置 → `dist/译界.exe` |
 | `shiyi_portable.spec` | PyInstaller **便携版目录**配置 → `dist/译界/`（发布用） |
-| `requirements.txt` / `pyproject.toml` | 依赖与项目元数据（版本 3.0.0） |
+| `requirements.txt` / `pyproject.toml` | 依赖与项目元数据（版本 3.10） |
 | `启动.bat` | Windows 启动脚本：有 `.venv` 用 `.venv`，否则回退系统 Python |
 | `开发说明.md` / `接手进度总结.md` | 内部文档，后者被 gitignore |
 | `docs/` | README 配图 + 本文件 + `宣传文案.md` |
