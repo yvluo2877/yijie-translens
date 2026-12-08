@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 是什么 | Windows 实时屏幕翻译工具（截屏 → OCR → 翻译 → 回显） |
-| 名字 | 「译界」/ TransLens，包名 `shiyi`，版本 3.10 |
+| 名字 | 「译界」/ TransLens，包名 `shiyi`，版本 3.20 |
 | 技术栈 | PySide6（Qt6）+ RapidOCR/ONNX + DXGI 截图 + SQLite 缓存 |
 | 入口 | `python -m shiyi`，代码入口 `shiyi/__main__.py` |
 | 规模 | 源码约 1.7 万行，35 个 Python 文件 |
@@ -28,7 +28,7 @@
 2. **`shiyi/config.py`** —— `DEFAULT_CONFIG` 是行为的"总纲"，每个开关的默认值都在这
 3. **`shiyi/worker.py` → `class TranslationWorker` 的 `run()`** —— 整个翻译链路的骨架
 4. **`shiyi/ui/settings_window.py` → 搜 `_nav_buttons`** —— 界面结构（4 个页签）
-5. **`tools/offline_checks.py`** —— 14 项回归用例，等于一份"哪些行为是约定"的清单
+5. **`tools/offline_checks.py`** —— 15 项回归用例，等于一份"哪些行为是约定"的清单
 
 ---
 
@@ -41,19 +41,20 @@
 | `shiyi/__main__.py` | 93 | 进程入口。解析 `--setup-ai` 等参数、单实例检查、打开使用说明 |
 | `shiyi/config.py` | 308 | `DEFAULT_CONFIG` 全量默认值、路径常量（`RES_DIR` / `CONFIG_FILE`）、`load_config` / `save_config`、**配置迁移（`ui_defaults_v`）** |
 | `shiyi/state.py` | 78 | `TranslationState`，翻译是否进行中、当前模式等运行态 |
-| `shiyi/i18n.py` | 586 | 中英文案字典 + `tr()`；所有界面文字必须走这里 |
+| `shiyi/i18n.py` | 593 | 中英文案字典 + `tr()`；所有界面文字必须走这里 |
 | `shiyi/api_stats.py` | 43 | API 调用次数 / token 计数（内存态，供译文页标题显示） |
 
 ### 2.2 核心管线（翻译链路）
 
 | 路径 | 行数 | 职责 | 改动风险 |
 |---|---:|---|:---:|
-| `shiyi/worker.py` | 998 | **`TranslationWorker(QThread)`**：截图 → 变化检测 → OCR → 段落合并 → 翻译 → 发信号。另含 `_text_compatible`（语言脚本判断）、`_ends_with_sentence` 等合并辅助 | 高 |
-| `shiyi/translation.py` | 759 | 多引擎翻译：AI（OpenAI 兼容）/ 百度 / 有道 / DeepL / MyMemory，批量、长句拆分、多源回退链 | 高 |
+| `shiyi/worker.py` | 1015 | **`TranslationWorker(QThread)`**：截图 → 变化检测 → OCR → 段落合并 → 翻译 → 发信号。另含 `_text_compatible`（语言脚本判断）、`_ends_with_sentence` 等合并辅助 | 高 |
+| `shiyi/translation.py` | 806 | 多引擎翻译：AI（OpenAI 兼容）/ 百度 / 有道 / DeepL / MyMemory，批量、长句拆分、多源回退链 | 高 |
 | `shiyi/capture.py` | 289 | mss 截图、窗口枚举、`PrintWindow(PW_RENDERFULLCONTENT)` 窗口抓帧、`find_steam_window` | 中 |
 | `shiyi/dxgi_capture.py` | 238 | DXGI Desktop Duplication 高速截图 + `is_available()` 能力探测 + 预热 + 脏矩形 | 中 |
 | `shiyi/ocr_advanced.py` | 223 | `multi_scale_ocr`（低分辨率快检 + 高分辨率精识）、`temporal_filter`（连续帧确认） | 中 |
-| `shiyi/translate_cache.py` | 195 | SQLite（WAL）原文→译文缓存，命中率 80%+ | 低 |
+| `shiyi/translate_cache.py` | 288 | SQLite（WAL）原文→译文缓存，带 `purpose` 列按用途隔离；`clear(purposes)` / `purge_expired(ttl, purposes)` 支持精确清理 | 低 |
+| `shiyi/cache_policy.py` | 116 | **短命缓存策略**：`page` / `workshop` 的 AI 译文 3 分钟过期，`CacheJanitor` 定时清扫，`flush()` 用于清空/退出，`vn` 不受影响 | 低 |
 
 ### 2.3 业务功能
 
@@ -85,12 +86,13 @@
 
 | 路径 | 行数 | 职责 | 进 git |
 |---|---:|---|:---:|
-| `tools/offline_checks.py` | 713 | **14 项离线自检**，不联网、不需 Key，`OFFLINE_CHECKS_OK` 为通过 | 是 |
+| `tools/offline_checks.py` | 762 | **15 项离线自检**，不联网、不需 Key，`OFFLINE_CHECKS_OK` 为通过 | 是 |
 | `tools/make_release.py` | 120 | 组装发布目录 + 打 zip（输出到 `发布/`） | 是 |
 | `tools/make_logo.py` | 72 | 生成 `.ico` / `.png` | 是 |
 | `tools/preview_translate.py` | 105 | 命令行试翻一段文本 | 是 |
 | `tools/worker_selftest.py` | — | Worker 单跑自测 | 是 |
-| `tests/test_translation.py` | — | pytest 用例（10 项） | 是 |
+| `tests/test_translation.py` | — | pytest 用例：翻译源、长句拆分、提示词 | 是 |
+| `tests/test_cache_policy.py` | — | pytest 用例（15 项）：缓存用途隔离、3 分钟过期、清空/退出清理、老库迁移、锁库/损坏库/空库不建文件 | 是 |
 | `tests/benchmark_ocr.py` / `tests/scan_params.py` | — | OCR 性能与参数扫描 | 是 |
 | `tools/_*.py` | — | 实机验证脚本（`_verify_quit` / `_verify_pkg_e2e` / `_check_render` 等），**被 gitignore** | 否 |
 
@@ -105,7 +107,7 @@
 | `data/translate_cache.db` | SQLite 翻译缓存（运行时生成，gitignore） |
 | `shiyi.spec` | PyInstaller **单文件**配置 → `dist/译界.exe` |
 | `shiyi_portable.spec` | PyInstaller **便携版目录**配置 → `dist/译界/`（发布用） |
-| `requirements.txt` / `pyproject.toml` | 依赖与项目元数据（版本 3.10） |
+| `requirements.txt` / `pyproject.toml` | 依赖与项目元数据（版本 3.20） |
 | `启动.bat` | Windows 启动脚本：有 `.venv` 用 `.venv`，否则回退系统 Python |
 | `开发说明.md` / `接手进度总结.md` | 内部文档，后者被 gitignore |
 | `docs/` | README 配图 + 本文件 + `宣传文案.md` |
@@ -160,7 +162,7 @@
 | 内容 | 位置 | 注意 |
 |---|---|---|
 | 用户配置（含 API Key） | 项目根 `config.json` | **禁止读取或输出 `api_key` 字段**；已 gitignore |
-| 翻译缓存 | `data/translate_cache.db`（WAL） | 运行时生成，可删 |
+| 翻译缓存 | `data/translate_cache.db`（WAL） | 运行时生成，可删；`page` / `workshop` 条目 3 分钟过期，`vn` 长期保留（见 §2.2 `cache_policy`） |
 | 术语词典 | `data/game_dict.json` | 用户改过的会被备份为 `.bak-<日期>` |
 | API 调用计数 | 内存（`shiyi/api_stats.py`） | 进程退出即清零 |
 | 折叠状态 | `config.json:risk_collapsed` / `reading_collapsed` | 每个进程都持久化，见 §6.5 |
@@ -209,6 +211,11 @@
 | `RiskReport.level` 显示「待分析」 | 传了 `'high'` 之类非法值 | 只认 `safe` / `caution` / `danger` / `unknown` |
 | 重打包报错 / safe-delete 拦截 | `rm -rf dist` 触发护栏 | `mv dist/译界 build/old/译界_<时间戳>` 后再 build |
 | 发给别人被杀软拦 | 无签名 + Zone.Identifier 传播 | 文档里已写说明；别用微信/QQ 传包 |
+| 退出卡 10 秒以上 | 库被独占锁时 `DELETE` + `wal_checkpoint` 各等 5 秒 | 维护路径传 `timeout_ms`（400–800ms），锁冲突直接跳过清理 |
+| 间歇报 `attempt to write a readonly database` | `_get_conn()` 无锁，多线程首次访问各建一条连接 | 双检锁 + 初始化失败关闭坏连接（`_conn` 不缓存坏句柄） |
+| 一帧文本极多时缓存查询报错 | `IN (...)` 变量数触到 SQLite 上限 | `get_batch` 按 800 条分块 |
+| 从未翻译过却出现空 `translate_cache.db` | 退出/定时清理无条件建连 | `has_store()` 判定，没库就跳过清理 |
+| 缓存库损坏导致整帧翻译失败 | 缓存读写异常未兜底 | Worker 读失败按未命中、写失败忽略 |
 
 ---
 
@@ -218,22 +225,23 @@
 # 1. 语法编译（10 秒）
 .venv/Scripts/python.exe -m compileall -q shiyi tools
 
-# 2. 离线回归 14 项（不联网、不需 Key，最该先跑）
+# 2. 离线回归 15 项（不联网、不需 Key，最该先跑）
 .venv/Scripts/python.exe tools/offline_checks.py
 # 期望输出：OFFLINE_CHECKS_OK
 
-# 3. 单元测试 10 项
+# 3. 单元测试 41 项（test_cache_policy 15 项 + test_worker_dedupe 4 项 + 其余 22 项）
 .venv/Scripts/python.exe -m pytest tests/ -q     # 需先 pip install pytest
 
 # 4. 实机验证（脚本被 gitignore，不随仓库分发）
 .venv/Scripts/python.exe tools/_verify_pkg_e2e.py   # 打包版端到端 + 真实点击退出
 .venv/Scripts/python.exe tools/_check_render.py     # 离屏/真实渲染出图
+.venv/Scripts/python.exe tools/_diag_cache_edges.py # 缓存边界/并发/故障降级 21 项
 
 # 5. 打包
 .venv/Scripts/pyinstaller.exe --noconfirm --clean shiyi_portable.spec
 ```
 
-离线自检 14 项覆盖：Worker 收尾、点按模式、术语边界、汇总页标签、鼠标穿透（含 Win32 命中验证）、转圈动画、折叠箭头、API 计数、用途切换、首次配置提示、一键退出、清空按钮、创意工坊接口、配置迁移。
+离线自检 15 项覆盖：Worker 收尾、点按模式、术语边界、汇总页标签、鼠标穿透（含 Win32 命中验证）、转圈动画、折叠箭头、API 计数、用途切换、首次配置提示、一键退出、清空按钮、创意工坊接口、配置迁移、短命缓存。
 
 ---
 
@@ -241,7 +249,8 @@
 
 **状态（2026-12-07）**
 
-- 功能完整可运行，v3.0.0 已打包验证通过（离线 14 项 + pytest 10 项 + 端到端实机）
+- 功能完整可运行，v3.0.0 已打包验证通过（离线 15 项 + pytest 41 项 + 端到端实机 + 缓存边界 21 项）
+- v3.20：页面翻译 / 创意工坊的 AI 译文缓存改为 3 分钟滚动窗口（`cache_policy.py`），点「清空」、退出、每 3 分钟三种时机清理，视觉小说缓存不受影响
 - 仓库已初始化，`main` 分支 3 个提交，**尚未推送到远程** `yvluo2877/yijie-translens`
 - 远端推送在开发机上曾被 schannel TLS 握手问题阻断，解法：`git -c http.sslBackend=openssl push -u origin main`
 

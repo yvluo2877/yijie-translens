@@ -11,7 +11,8 @@ from PySide6.QtCore import QThread, Signal
 from shiyi.translation import translate_one, is_target_language, translate_pool
 from shiyi.capture import (get_window_rect, capture_fullscreen, capture_region,
                            capture_window, is_window_foreground, is_window_minimized)
-from shiyi.config import config
+from shiyi.config import config, active_purpose
+from shiyi.mode_profile import should_run_risk_analysis
 from shiyi.state import TranslationState
 
 # 全局翻译状态实例（封装原模块级全局变量）
@@ -235,6 +236,16 @@ def _should_emit(text, translated, dest_lang):
 
 def _texts_hash(texts):
     return hashlib.md5('|'.join(sorted(texts)).encode('utf-8')).hexdigest()
+
+
+def dedupe_texts(texts):
+    """按首次出现顺序去重。
+
+    同一屏里经常出现完全相同的文本（同名按钮、重复菜单项、列表里的同款
+    条目）。AI 批量翻译前先去重，只把不重复的段落交给模型，重复位置复用
+    同一份译文——少花的正是这些重复 token。
+    """
+    return list(dict.fromkeys(texts))
 
 
 def _texts_similarity(texts1, texts2):
@@ -545,6 +556,15 @@ class TranslationWorker(QThread):
 
     def run(self):
         start_time = time.time()
+        # 本次翻译的用途快照：提示词、缓存作用域、风险分析都以此为准。
+        # 用户在设置里切用途时会先 stop_translation()，不会中途换模式。
+        purpose = active_purpose()
+        # 病毒 MOD 风险分析只属于创意工坊；页面/视觉小说模式不跑规则、
+        # 也不发 AI 复核，避免白白消耗额度并在屏幕上弹出无关风险面板。
+        risk_enabled = should_run_risk_analysis(
+            purpose, config.get('risk_panel', True))
+        # AI 译文按用途隔离缓存；其他翻译源的输出与提示词无关，继续共用。
+        cache_purpose = purpose if self.provider == 'ai' else None
 
         def _finish(status=None):
             """统一收尾：无论是否真的翻译，都要通知 UI 解除忙碌状态。"""
@@ -732,10 +752,12 @@ class TranslationWorker(QThread):
             if self._abort:
                 return
 
-            # === 2.5 病毒 MOD 风险评估（规则，先把结果画到屏幕侧边）===
+            # === 2.5 病毒 MOD 风险评估（仅创意工坊）===
+            # 非创意工坊模式不做任何风险分析：规则评估虽然不花 API，
+            # 但会在屏幕上弹出与当前任务无关的病毒面板，干扰阅读。
             ocr_texts = []
             rule_report = None
-            if result:
+            if result and risk_enabled:
                 ocr_texts = [item[1] for item in result
                              if item and len(item) >= 2 and item[1] and item[1].strip()]
                 if ocr_texts:
@@ -845,8 +867,15 @@ class TranslationWorker(QThread):
             cached_translations = [None] * len(texts_only)
             missed_indices = list(range(len(texts_only)))
             if config.get('enable_cache', True) and _HAS_CACHE:
-                cached_translations, missed_indices = _cache_get_batch(
-                    texts_only, self.src_lang, self.dest_lang)
+                try:
+                    cached_translations, missed_indices = _cache_get_batch(
+                        texts_only, self.src_lang, self.dest_lang,
+                        purpose=cache_purpose)
+                except Exception as e:
+                    # 缓存库被占用 / 损坏时降级为「全部未命中」，翻译照常进行
+                    print(f'[cache] 读取失败，按未命中处理: {e}')
+                    cached_translations = [None] * len(texts_only)
+                    missed_indices = list(range(len(texts_only)))
 
             # 5.2 先输出缓存命中的结果
             done = 0
@@ -886,22 +915,27 @@ class TranslationWorker(QThread):
 
                 if model and (api_key or 'deepseek' not in base_url.lower()):
                     from shiyi.translation import translate_ai_batch
-                    self.finished_status.emit(f'AI 翻译中 ({len(missed_texts)} 段)...')
-                    translated_list = translate_ai_batch(
-                        missed_texts, self.src_lang, self.dest_lang,
-                        api_key=api_key, base_url=base_url, model=model
+                    # 同一屏里常有重复文本（多个同名按钮、重复菜单项）：先按文本
+                    # 去重再请求，只把不重复的交给模型，重复部分直接复用译文。
+                    unique_texts = dedupe_texts(missed_texts)
+                    self.finished_status.emit(f'AI 翻译中 ({len(unique_texts)} 段)...')
+                    translated_unique = translate_ai_batch(
+                        unique_texts, self.src_lang, self.dest_lang,
+                        api_key=api_key, base_url=base_url, model=model,
+                        purpose=purpose,
                     )
-                    if translated_list is None:
-                        translated_list = []
-                        for t in missed_texts:
+                    if translated_unique is None:
+                        translated_unique = []
+                        for t in unique_texts:
                             r = translate_one(t, self.src_lang, self.dest_lang, 'mymemory')
-                            translated_list.append(r if r else t)
+                            translated_unique.append(r if r else t)
+                    ai_map = {u: r for u, r in zip(unique_texts, translated_unique) if r}
 
                     # 写入缓存 + 输出结果
                     for j, (idx, text) in enumerate(zip(missed_indices, missed_texts)):
                         if self._abort:
                             return
-                        translated = translated_list[j] if j < len(translated_list) else text
+                        translated = ai_map.get(text, text)
                         box = missed_boxes[j]
                         screen_box = [[p[0] + offset_x, p[1] + offset_y] for p in box]
                         if _should_emit(text, translated, self.dest_lang):
@@ -961,11 +995,16 @@ class TranslationWorker(QThread):
 
             # 5.4 写入缓存
             if config.get('enable_cache', True) and _HAS_CACHE and cache_writes_text:
-                _cache_put_batch(cache_writes_text, cache_writes_trans,
-                                 self.src_lang, self.dest_lang)
+                try:
+                    _cache_put_batch(cache_writes_text, cache_writes_trans,
+                                     self.src_lang, self.dest_lang,
+                                     purpose=cache_purpose)
+                except Exception as e:
+                    # 写缓存失败只影响下次命中率，不该让本次译文丢掉
+                    print(f'[cache] 写入失败，已忽略: {e}')
 
-            # 5.5 AI 复核风险（DeepSeek 等）；结果有缓存，不会每轮都请求
-            if (self.provider == 'ai' and rule_report is not None
+            # 5.5 AI 复核风险（仅创意工坊，且只在规则面板已出结果时）
+            if (risk_enabled and self.provider == 'ai' and rule_report is not None
                     and ocr_texts and config.get('risk_ai', True)):
                 ai_cfg = config.get('ai', {})
                 if ai_cfg.get('api_key'):

@@ -308,3 +308,15 @@ def save_game_dict(d):
 
 config = load_config()
 game_dict = load_game_dict()
+
+
+def active_purpose():
+    """当前翻译用途：'vn' | 'page' | 'workshop'。
+
+    创意工坊开关优先级最高；其余用途只允许 vn / page，非法值回退页面翻译。
+    这个函数是翻译提示词、风险分析和缓存作用域的统一入口。
+    """
+    if config.get('workshop_mode', False):
+        return 'workshop'
+    purpose = config.get('translation_purpose', 'page')
+    return purpose if purpose in ('vn', 'page') else 'page'

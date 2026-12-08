@@ -3,13 +3,19 @@
 import re
 import json
 import random
+import time
 import hashlib
 import requests
 from requests.adapters import HTTPAdapter
 from concurrent.futures import ThreadPoolExecutor
 
-from shiyi.config import config, game_dict
+from shiyi.config import config, game_dict, active_purpose
 from shiyi.api_stats import record as _record_api_call, record_tokens as _record_tokens
+from shiyi.mode_profile import (
+    build_system_prompt,
+    get_profile,
+    normalize_purpose,
+)
 
 # ============================================================
 # HTTP Session 复用（连接池，避免每条都重新握手）
@@ -344,7 +350,8 @@ def translate_google_free(text, src='en', dest='zh-CN'):
     return None
 
 
-def translate_ai(text, src='en', dest='zh-CN', api_key='', base_url='', model=''):
+def translate_ai(text, src='en', dest='zh-CN', api_key='', base_url='', model='',
+                 purpose=None):
     """AI 翻译（OpenAI 兼容接口）
 
     支持任意 OpenAI 兼容的 API：
@@ -352,6 +359,9 @@ def translate_ai(text, src='en', dest='zh-CN', api_key='', base_url='', model=''
       - 豆包/火山引擎: https://ark.cn-beijing.volces.com/api/v3
       - DeepSeek: https://api.deepseek.com/v1
       - 其他中转站
+
+    purpose: 'vn' | 'page' | 'workshop'，决定 system prompt 与温度；
+             不传时读取当前配置的翻译用途。
     """
     if not model:
         return None
@@ -368,13 +378,16 @@ def translate_ai(text, src='en', dest='zh-CN', api_key='', base_url='', model=''
         'zh-CN': 'Simplified Chinese', 'fr': 'French',
         'de': 'German', 'es': 'Spanish',
     }
-    src_name = lang_name.get(src, src)
+    src_name = 'the source language' if src == 'auto' else lang_name.get(src, src)
     dest_name = lang_name.get(dest, dest)
 
+    purpose = normalize_purpose(purpose if purpose is not None else active_purpose())
+    profile = get_profile(purpose)
+    system_prompt = build_system_prompt(purpose, src_name, dest_name)
     protected_text, gmap = _glossary_pre(text)
     prompt = (
-        f'You are a professional translator. '
         f'Translate the following text from {src_name} to {dest_name}. '
+        f'Follow the mode-specific rules in the system message. '
         f'Only output the translation, no explanations, no quotes. '
         f'Keep placeholders like [[G0]] unchanged.\n\n'
         f'{protected_text}'
@@ -386,11 +399,11 @@ def translate_ai(text, src='en', dest='zh-CN', api_key='', base_url='', model=''
     payload = {
         'model': model,
         'messages': [
-            {'role': 'system', 'content': 'You are a professional translator. Output only the translation. Keep placeholders such as [[G0]] unchanged.'},
+            {'role': 'system', 'content': system_prompt},
             {'role': 'user', 'content': prompt},
         ],
-        'temperature': 0.1,
-        'max_tokens': 2000,
+        'temperature': profile['temperature'],
+        'max_tokens': profile['max_tokens'],
     }
 
     try:
@@ -407,10 +420,12 @@ def translate_ai(text, src='en', dest='zh-CN', api_key='', base_url='', model=''
     return None
 
 
-def translate_ai_batch(texts, src='en', dest='zh-CN', api_key='', base_url='', model=''):
+def translate_ai_batch(texts, src='en', dest='zh-CN', api_key='', base_url='', model='',
+                       purpose=None):
     """AI 批量翻译：一次请求翻译多条文本，大幅减少网络往返
 
     返回与 texts 等长的列表；翻译失败的条目回退为原文。
+    purpose 与 translate_ai 一致，决定整批文本使用的 system prompt。
     """
     if not texts:
         return []
@@ -428,8 +443,12 @@ def translate_ai_batch(texts, src='en', dest='zh-CN', api_key='', base_url='', m
         'zh-CN': 'Simplified Chinese', 'fr': 'French',
         'de': 'German', 'es': 'Spanish',
     }
-    src_name = lang_name.get(src, src)
+    src_name = 'the source language' if src == 'auto' else lang_name.get(src, src)
     dest_name = lang_name.get(dest, dest)
+
+    purpose = normalize_purpose(purpose if purpose is not None else active_purpose())
+    profile = get_profile(purpose)
+    system_prompt = build_system_prompt(purpose, src_name, dest_name, batch=True)
 
     # 分批处理，每批最多 30 条或 4000 字符，避免超出 token 限制
     batches = []
@@ -469,11 +488,11 @@ def translate_ai_batch(texts, src='en', dest='zh-CN', api_key='', base_url='', m
         payload = {
             'model': model,
             'messages': [
-                {'role': 'system', 'content': f'You are a professional {src_name}→{dest_name} translator. Output only the translation with line numbers.'},
+                {'role': 'system', 'content': system_prompt},
                 {'role': 'user', 'content': prompt},
             ],
-            'temperature': 0.1,
-            'max_tokens': 4000,
+            'temperature': profile['temperature'],
+            'max_tokens': max(4000, profile['max_tokens']),
         }
 
         try:
@@ -562,9 +581,34 @@ PROVIDERS = {
 # 翻译核心
 # ============================================================
 
+# 单句翻译的内存缓存：key -> (译文, 写入时间戳)。时间戳用于按用途/年龄清理，
+# 页面翻译与创意工坊的短命缓存依赖它（见 shiyi/cache_policy.py）。
 _translate_cache = {}
 translate_pool = ThreadPoolExecutor(max_workers=8)
 _MAX_CACHE_SIZE = 2000
+
+
+def purge_translate_cache(purposes=None, older_than=None, now=None):
+    """清理单句翻译的内存缓存。
+
+    purposes: 只清这些用途的键（键前缀为 'page|' / 'workshop|'），None 表示全部；
+    older_than: 只清写入时间早于 now - older_than 的条目（秒），None 表示不限。
+    返回删除条数。
+    """
+    now = time.time() if now is None else now
+    scopes = tuple(f'{p}|' for p in purposes) if purposes else ()
+    doomed = []
+    for key, value in list(_translate_cache.items()):
+        if scopes and not key.startswith(scopes):
+            continue
+        if older_than is not None:
+            ts = value[1] if isinstance(value, tuple) else 0.0
+            if ts >= now - max(0, float(older_than)):
+                continue
+        doomed.append(key)
+    for key in doomed:
+        _translate_cache.pop(key, None)
+    return len(doomed)
 
 
 def is_target_language(text, lang):
@@ -592,8 +636,10 @@ def _normalize_text(text):
     return t
 
 
-def _cache_key(text, src, dest):
-    return f"{src}|{dest}|{_normalize_text(text)}"
+def _cache_key(text, src, dest, purpose=''):
+    """缓存键：AI 翻译要带上用途，避免页面/视觉小说/创意工坊复用错译文。"""
+    scope = f'{purpose}|' if purpose else ''
+    return f"{scope}{src}|{dest}|{_normalize_text(text)}"
 
 
 def split_sentences(text, max_len=480):
@@ -647,15 +693,15 @@ def translate_one(text, src='en', dest='zh-CN', provider=None):
     if not text or not text.strip():
         return text
 
-    key = _cache_key(text, src, dest)
+    provider_key = provider or config.get('translation_source', 'mymemory')
+    purpose = active_purpose() if provider_key == 'ai' else ''
+    key = _cache_key(text, src, dest, purpose)
     if key in _translate_cache:
-        return _translate_cache[key]
+        return _translate_cache[key][0]
 
     sentences = split_sentences(text, max_len=480)
     if not sentences:
         return text
-
-    provider_key = provider or config.get('translation_source', 'mymemory')
 
     # AI 翻译源：整段由 worker 批量处理，此处仅单句调用
     if provider_key == 'ai':
@@ -666,7 +712,8 @@ def translate_one(text, src='en', dest='zh-CN', provider=None):
         if model and (api_key or 'deepseek' not in (base_url or '').lower()):
             translated_parts = []
             for s in sentences:
-                r = translate_ai(s, src, dest, api_key=api_key, base_url=base_url, model=model)
+                r = translate_ai(s, src, dest, api_key=api_key, base_url=base_url,
+                                 model=model, purpose=purpose)
                 # AI 失败回退到 mymemory（而非 google_free，国内不可用）
                 if not r:
                     r = translate_mymemory(s, src, dest) or s
@@ -713,7 +760,7 @@ def translate_one(text, src='en', dest='zh-CN', provider=None):
         keys = list(_translate_cache.keys())
         for k in keys[:len(keys) // 2]:
             del _translate_cache[k]
-    _translate_cache[key] = final
+    _translate_cache[key] = (final, time.time())
     return final
 
 

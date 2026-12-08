@@ -1,17 +1,19 @@
-# 译界 v3.10
+# 译界 v3.20
 
 [中文](README.md) | [English](README_EN.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.8%2B-3776AB.svg)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows-0078D4.svg)]()
-[![Version](https://img.shields.io/badge/Version-3.10-2ea44f.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-3.20-2ea44f.svg)](CHANGELOG.md)
 
 > 实时屏幕翻译工具 · 面向游戏 / 视频 / 网页场景
 
 自动捕获屏幕文字 → OCR 识别 → 翻译 → 覆盖显示在原文位置。支持全屏 / 应用窗口 / 选区三种翻译模式，集成 AI 翻译引擎，提供丰富的性能与界面自定义选项。
 
 v3.0 新增**黄金级引擎**（DXGI 加速 + 增量 OCR + 多尺度识别 + 时空滤波 + SQLite 缓存），翻译速度和准确度大幅提升。
+
+从 v3.20 起，页面翻译与创意工坊的 AI 译文缓存改为 **3 分钟滚动窗口**：点译文页「清空」或退出软件立即清理，平时每 3 分钟自动清扫过期条目；视觉小说的缓存长期保留。重复内容仍然 0 延迟命中，省额度，也不会把几分钟前的旧译文糊在新画面上。
 
 ## 界面预览
 
@@ -297,7 +299,7 @@ python -m shiyi
 ├── docs/                       # 文档配图
 ├── tests/                      # 测试脚本
 ├── tools/
-│   ├── offline_checks.py       # 离线回归自检（14 项，不需要联网和 API Key）
+│   ├── offline_checks.py       # 离线回归自检（15 项，不需要联网和 API Key）
 │   ├── make_release.py         # 组装发布目录 + 打压缩包
 │   └── make_logo.py            # 生成图标
 ├── shiyi_portable.spec         # PyInstaller 打包配置（便携版）
@@ -316,7 +318,7 @@ python tools/offline_checks.py
 # 全过会打印 OFFLINE_CHECKS_OK
 ```
 
-覆盖 14 项：Worker 收尾、点按模式、术语边界、汇总页标签、鼠标穿透（含 Win32 命中验证）、转圈动画、折叠箭头、API 计数、用途切换、首次配置提示、一键退出、清空按钮、创意工坊接口、配置迁移。
+覆盖 15 项：Worker 收尾、点按模式、术语边界、汇总页标签、鼠标穿透（含 Win32 命中验证）、转圈动画、折叠箭头、API 计数、用途切换、首次配置提示、一键退出、清空按钮、创意工坊接口、配置迁移、短命缓存。
 
 ### 运行测试
 

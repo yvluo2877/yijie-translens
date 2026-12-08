@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for 译界 TransLens v3.10"""
+"""PyInstaller spec for 译界 TransLens v3.20"""
 
 import os
 import sys

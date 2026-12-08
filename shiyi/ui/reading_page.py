@@ -13,7 +13,7 @@ from shiyi.capture import (
     capture_exclusion_enabled, capture_exclusion_status,
     exclude_from_capture, set_capture_exclusion,
 )
-from shiyi.config import config, save_config
+from shiyi.config import config, save_config, active_purpose
 from shiyi.i18n import tr
 from shiyi.ui import theme as T
 from shiyi.ui.collapse import CollapseHandle, STRIP_W
@@ -40,7 +40,7 @@ class ClearChip(QWidget):
         self.setAttribute(Qt.WA_NoSystemBackground, True)
         self.setFixedSize(self.W, self.H)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip('清空译文汇总（正在进行的翻译不受影响）')
+        self.setToolTip(tr('清空译文汇总；页面翻译 / 创意工坊模式下同时清掉翻译缓存'))
 
         self.btn = QPushButton('清空', self)
         self.btn.setGeometry(0, 0, self.W, self.H)
@@ -299,11 +299,26 @@ class TranslationPage(QWidget):
     # ---------- 清空按钮 ----------
 
     def _on_clear_clicked(self):
-        """一键清空：译文、去重集合、API 计数一起归零。"""
+        """一键清空：译文、去重集合、API 计数一起归零，并清掉短命缓存。"""
         if not self._items:
             return
         self.clear()
         self._sync_clear_chip()
+        self._flush_ephemeral_cache()
+
+    def _flush_ephemeral_cache(self):
+        """「清空」是用户明确表达「别再用旧译文」的信号。
+
+        页面翻译 / 创意工坊的缓存只在 3 分钟窗口内有效，用户手动清空时立即
+        作废当前用途的缓存，下一次翻译重新走模型；视觉小说的长期缓存不动。
+        """
+        try:
+            from shiyi.cache_policy import flush, is_ephemeral
+            purpose = active_purpose()
+            if is_ephemeral(purpose):
+                flush((purpose,))
+        except Exception:
+            pass
 
     def _sync_clear_chip(self):
         """有内容且面板可见时才露出清空按钮。"""

@@ -314,6 +314,12 @@ _TRANSLATIONS = {
     'SQLite 持久化缓存翻译结果，重复内容 0 延迟': {
         'en': 'SQLite persistent cache for translation results. Zero latency for repeated content.'
     },
+    'SQLite 持久化缓存译文：视觉小说长期复用；页面翻译 / 创意工坊 3 分钟过期，点「清空」或退出时立即清理': {
+        'en': 'SQLite cache: kept long-term for visual novels; page/workshop entries expire after 3 minutes and are cleared on Clear or exit.'
+    },
+    '清空译文汇总；页面翻译 / 创意工坊模式下同时清掉翻译缓存': {
+        'en': 'Clear all translations; in page/workshop mode the translation cache is cleared too'
+    },
     '增量 OCR（脏矩形）': {'en': 'Incremental OCR (Dirty Rect)'},
     '仅识别屏幕变化区域，全屏翻译速度提升显著': {
         'en': 'Only recognizes changed screen areas. Significantly speeds up fullscreen translation.'
@@ -487,9 +493,10 @@ _TRANSLATIONS = {
         'en': 'Page: tap the floating ball once to capture and translate once'
     },
     '翻译 Steam 创意工坊：勾选后用途切到创意工坊，自动绑定 Steam 窗口；'
-    '翻译结束后会多出一个「AI 深度分析」按钮': {
+    '仅此模式会做病毒 MOD 风险分析，翻译结束后还会多出「AI 深度分析」按钮': {
         'en': 'Translate a Steam Workshop page: switches the purpose to Workshop and '
-              'binds the Steam window; an "AI deep analysis" button appears after translating'
+              'binds the Steam window; virus-risk analysis runs only in this mode, and '
+              'an "AI deep analysis" button appears after translating'
     },
     '🔍  AI 深度分析这个 MOD': {'en': '🔍  AI deep analysis of this mod'},
     '🔍  正在分析…': {'en': '🔍  Analyzing…'},

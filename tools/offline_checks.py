@@ -6,6 +6,7 @@
 
 import os
 import sys
+import tempfile
 
 sys.path.insert(0, os.getcwd())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -23,6 +24,13 @@ from shiyi.config import config, DEFAULT_CONFIG
 from shiyi.ui.floating_ball import FloatingBall
 from shiyi.ui.reading_page import TranslationPage
 from shiyi import api_stats
+from shiyi import translate_cache as _translate_cache
+
+# 整轮自检不许碰真实缓存库（data/translate_cache.db）：切到临时库，
+# 否则 check_clear_chip 点「清空」会真的清掉用户缓存。
+_CACHE_DB_KEEP = _translate_cache._CACHE_DB
+_translate_cache.set_db_path(
+    os.path.join(tempfile.mkdtemp(prefix='shiyi_offline_'), 'cache.db'))
 
 
 def check_worker_early_return_emits_batch_done():
@@ -695,6 +703,47 @@ def check_config_migration():
     print('[ok] 配置迁移：新默认值 / 老配置迁移一次 / 尊重用户已改偏好')
 
 
+def check_cache_policy():
+    """短命缓存：page / workshop 3 分钟过期，清空与退出只清这两个作用域。"""
+    import time
+    from shiyi import cache_policy, translate_cache
+
+    try:
+        translate_cache.clear()
+        translate_cache.put('Rifle', '步枪', 'en', 'zh-CN', purpose='page')
+        translate_cache.put('Mod', '模组', 'en', 'zh-CN', purpose='workshop')
+        translate_cache.put('Alas', '唉', 'en', 'zh-CN', purpose='vn')
+        assert translate_cache.count() == 3, '三个作用域应各写入一条'
+        # 窗口内命中：省下的就是重复请求的额度
+        assert translate_cache.get('Rifle', 'en', 'zh-CN', purpose='page') == '步枪'
+
+        # 3 分钟到点：只清 page / workshop，vn 不动
+        removed = cache_policy.sweep(now=time.time() + 181)
+        assert removed == 2, f'应清掉 2 条短命条目，实际 {removed}'
+        assert translate_cache.count(('vn',)) == 1, '视觉小说缓存不该被清扫'
+        assert translate_cache.get('Rifle', 'en', 'zh-CN', purpose='page') is None
+
+        # 点「清空」：只清当前用途
+        translate_cache.put('Rifle', '步枪', 'en', 'zh-CN', purpose='page')
+        translate_cache.put('Mod', '模组', 'en', 'zh-CN', purpose='workshop')
+        cache_policy.flush(('page',))
+        assert translate_cache.count(('page',)) == 0
+        assert translate_cache.count(('workshop',)) == 1
+
+        # 退出清理：短命全清，vn 保留
+        cache_policy.flush_on_exit()
+        assert translate_cache.count(cache_policy.EPHEMERAL_PURPOSES) == 0
+        assert translate_cache.get('Alas', 'en', 'zh-CN', purpose='vn') == '唉'
+
+        # 定时器：每 3 分钟一次
+        assert cache_policy.SWEEP_INTERVAL_MS == 180000
+        janitor = cache_policy.CacheJanitor()
+        assert janitor.interval() == 180000
+        print('[ok] 短命缓存：3 分钟过期 / 清空与退出只清 page+workshop / vn 长期保留')
+    finally:
+        translate_cache.clear()
+
+
 if __name__ == '__main__':
     check_worker_early_return_emits_batch_done()
     check_single_shot_keeps_translation()
@@ -710,4 +759,6 @@ if __name__ == '__main__':
     check_clear_chip()
     check_workshop_api()
     check_config_migration()
+    check_cache_policy()
+    _translate_cache.set_db_path(_CACHE_DB_KEEP)
     print('OFFLINE_CHECKS_OK')

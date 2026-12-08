@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>译界 TransLens · 使用说明</title>
+<style>
+  :root{
+    --blue-900:#071a33; --blue-800:#0b2b52; --blue-700:#12417a;
+    --blue-600:#1b6fe0; --blue-500:#2f8bff; --blue-300:#8dc2ff;
+    --blue-100:#dcebff; --blue-050:#f2f7ff;
+    --ink:#0d1b2a; --ink-2:#3b5068; --ink-3:#6b829c; --ink-4:#9db0c6;
+    --line:#dbe7f5; --white:#fff;
+    --cyan:#38d6ff; --ok:#12b76a; --warn:#f79009;
+    --radius:16px;
+    --mono:"Cascadia Mono",Consolas,"Courier New",monospace;
+  }
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{
+    margin:0; color:var(--ink); background:var(--blue-050);
+    font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC",-apple-system,"Segoe UI",sans-serif;
+    line-height:1.75; -webkit-font-smoothing:antialiased;
+  }
+  a{color:var(--blue-600); text-decoration:none;}
+  a:hover{text-decoration:underline;}
+
+  /* ---------- 顶部 ---------- */
+  header{
+    position:relative; overflow:hidden;
+    background:radial-gradient(120% 140% at 12% 0%, #14406f 0%, #0a2440 45%, #061527 100%);
+    color:#eaf2ff; padding:56px 24px 64px;
+  }
+  header::after{
+    content:""; position:absolute; inset:0; pointer-events:none;
+    background-image:radial-gradient(rgba(120,190,255,.16) 1px, transparent 1px);
+    background-size:26px 26px;
+    mask-image:linear-gradient(180deg, rgba(0,0,0,.55), transparent 78%);
+    -webkit-mask-image:linear-gradient(180deg, rgba(0,0,0,.55), transparent 78%);
+  }
+  .hero{position:relative; max-width:980px; margin:0 auto; display:flex; gap:26px; align-items:center; flex-wrap:wrap;}
+  .hero-logo{width:96px; height:96px; flex:0 0 auto; filter:drop-shadow(0 10px 24px rgba(47,139,255,.35));}
+  .hero h1{margin:0; font-size:38px; letter-spacing:.5px; font-weight:700;}
+  .hero .sub{margin:6px 0 0; color:#9dc0e6; font-size:15px; letter-spacing:.3px;}
+  .badges{margin-top:14px; display:flex; gap:8px; flex-wrap:wrap;}
+  .badge{
+    font-size:12px; padding:4px 11px; border-radius:999px;
+    border:1px solid rgba(120,190,255,.38); color:#bcd8f7;
+    background:rgba(47,139,255,.12); letter-spacing:.4px;
+  }
+
+  /* ---------- 布局 ---------- */
+  main{max-width:980px; margin:0 auto; padding:0 24px 80px;}
+  .toc{
+    position:relative; margin:-34px auto 34px; background:var(--white);
+    border:1px solid var(--line); border-radius:var(--radius);
+    padding:18px 22px; box-shadow:0 12px 32px rgba(13,42,80,.08);
+    display:flex; gap:10px; flex-wrap:wrap; align-items:center;
+  }
+  .toc strong{font-size:13px; color:var(--ink-3); margin-right:6px; font-weight:600;}
+  .toc a{
+    font-size:13px; padding:5px 12px; border-radius:8px;
+    background:var(--blue-050); border:1px solid var(--line); color:var(--ink-2);
+  }
+  .toc a:hover{background:var(--blue-100); border-color:var(--blue-300); text-decoration:none;}
+
+  section{
+    background:var(--white); border:1px solid var(--line); border-radius:var(--radius);
+    padding:26px 28px; margin-bottom:20px; box-shadow:0 6px 20px rgba(13,42,80,.05);
+    scroll-margin-top:20px;
+  }
+  section h2{
+    margin:0 0 18px; font-size:20px; display:flex; align-items:center; gap:10px;
+    color:var(--blue-800);
+  }
+  section h2::before{
+    content:""; width:4px; height:20px; border-radius:2px;
+    background:linear-gradient(180deg,var(--cyan),var(--blue-600));
+  }
+  section h3{margin:22px 0 8px; font-size:15px; color:var(--blue-700);}
+  p{margin:10px 0; color:var(--ink-2); font-size:14.5px;}
+  ul,ol{margin:10px 0; padding-left:22px; color:var(--ink-2); font-size:14.5px;}
+  li{margin:6px 0;}
+  code{
+    font-family:var(--mono); font-size:13px; background:var(--blue-050);
+    border:1px solid var(--line); border-radius:5px; padding:1px 6px; color:var(--blue-700);
+  }
+  kbd{
+    font-family:var(--mono); font-size:12px; padding:2px 7px; border-radius:5px;
+    background:#fff; border:1px solid var(--line); border-bottom-width:2px; color:var(--ink-2);
+  }
+
+  /* ---------- 步骤 ---------- */
+  .steps{display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); margin-top:16px;}
+  .step{
+    position:relative; padding:18px 18px 16px; border-radius:12px;
+    background:linear-gradient(180deg,#fbfdff,var(--blue-050));
+    border:1px solid var(--line);
+  }
+  .step .n{
+    display:inline-flex; align-items:center; justify-content:center;
+    width:26px; height:26px; border-radius:8px; font-size:13px; font-weight:700;
+    color:#fff; background:linear-gradient(135deg,var(--blue-500),var(--blue-600));
+    margin-bottom:10px; font-family:var(--mono);
+  }
+  .step b{display:block; font-size:14.5px; color:var(--ink); margin-bottom:4px;}
+  .step span{font-size:13px; color:var(--ink-3); line-height:1.6;}
+
+  /* ---------- 表格 ---------- */
+  table{width:100%; border-collapse:collapse; margin:14px 0; font-size:14px;}
+  th,td{text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top;}
+  th{font-size:12.5px; color:var(--ink-3); font-weight:600; background:var(--blue-050);}
+  tr:last-child td{border-bottom:none;}
+  td code{white-space:nowrap;}
+
+  /* ---------- 提示块 ---------- */
+  .note{
+    margin:16px 0; padding:14px 16px; border-radius:10px; font-size:13.5px;
+    background:rgba(47,139,255,.07); border-left:3px solid var(--blue-500); color:var(--ink-2);
+  }
+  .note.warn{background:rgba(247,144,9,.08); border-left-color:var(--warn);}
+  .note b{color:var(--ink);}
+
+  /* ---------- 强提醒：首次打开被拦截 ---------- */
+  .toc a.hot{
+    background:#fff1ef; border-color:#f04438; color:#b42318; font-weight:600;
+  }
+  .toc a.hot:hover{background:#ffe4e0; border-color:#d92d20;}
+  .badge.alert{
+    border-color:rgba(255,138,120,.55); color:#ffd0c8; background:rgba(240,68,56,.22);
+  }
+  section.alert{
+    border:2px solid #f04438; background:#fffbfa;
+    box-shadow:0 10px 30px rgba(240,68,56,.13);
+  }
+  section.alert h2{color:#b42318;}
+  section.alert h2::before{background:linear-gradient(180deg,#f97066,#d92d20);}
+  section.alert h3{color:#b42318;}
+  .fix{display:grid; gap:12px; margin:16px 0;}
+  .fix .item{
+    display:flex; gap:12px; align-items:flex-start;
+    padding:14px 16px; border-radius:10px;
+    background:#fff; border:1px solid #f5c7c1;
+  }
+  .fix .item .n{
+    flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center;
+    width:24px; height:24px; border-radius:7px; font-size:12px; font-weight:700;
+    color:#fff; background:#d92d20; font-family:var(--mono); margin-top:1px;
+  }
+  .fix .item b{display:block; font-size:14px; color:var(--ink); margin-bottom:2px;}
+  .fix .item span{font-size:13px; color:var(--ink-3); line-height:1.6;}
+  .fix .item.best{background:#fff7f5; border-color:#f04438;}
+  .tag{
+    display:inline-block; font-size:11px; padding:1px 7px; border-radius:999px;
+    background:#d92d20; color:#fff; margin-left:6px; vertical-align:middle; font-weight:600;
+  }
+
+  /* ---------- FAQ ---------- */
+  details{
+    border:1px solid var(--line); border-radius:10px; padding:12px 16px;
+    margin:10px 0; background:#fcfdff;
+  }
+  details[open]{background:#f7fbff;}
+  summary{cursor:pointer; font-size:14.5px; color:var(--blue-800); font-weight:600; outline:none;}
+  summary::marker{color:var(--blue-500);}
+  details p{margin:10px 0 2px; font-size:14px;}
+
+  footer{
+    max-width:980px; margin:0 auto; padding:0 24px 60px;
+    color:var(--ink-4); font-size:12.5px; text-align:center;
+  }
+  footer .rule{
+    height:1px; margin:0 0 18px;
+    background:linear-gradient(90deg,transparent,var(--line),transparent);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="hero">
+    <svg class="hero-logo" viewBox="0 0 120 120" aria-label="译界 logo">
+      <defs>
+        <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#1b6fe0"/>
+          <stop offset="1" stop-color="#0b2b52"/>
+        </linearGradient>
+      </defs>
+      <rect x="6" y="6" width="108" height="108" rx="24" fill="url(#lg)"/>
+      <circle cx="60" cy="60" r="34" fill="none" stroke="#ffffff" stroke-width="2.2" opacity=".92"/>
+      <path d="M44 52h30l-7-7M76 68H46l7 7" fill="none" stroke="#ffffff"
+            stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M60 26a34 34 0 0 1 27 13" fill="none" stroke="#38d6ff"
+            stroke-width="3" stroke-linecap="round"/>
+      <g stroke="#38d6ff" stroke-width="2" opacity=".85">
+        <path d="M18 30v-8h8M102 30v-8h-8M18 90v8h8M102 90v8h-8"/>
+      </g>
+    </svg>
+    <div>
+      <h1>译界 TransLens</h1>
+      <p class="sub">实时屏幕翻译工具 · 看得见原文的地方，就看得懂</p>
+      <div class="badges">
+        <span class="badge">版本 v3.20</span>
+        <span class="badge">Windows 10 / 11</span>
+        <span class="badge">免安装 · 解压即用</span>
+        <span class="badge">本地 OCR</span>
+        <span class="badge alert">首次打开若被拦截 → 见下方第一节</span>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main>
+
+  <nav class="toc">
+    <strong>目录</strong>
+    <a href="#blocked" class="hot">首次打开被拦截？</a>
+    <a href="#install">安装</a>
+    <a href="#quickstart">快速上手</a>
+    <a href="#ui">界面说明</a>
+    <a href="#engine">翻译引擎</a>
+    <a href="#keys">快捷键</a>
+    <a href="#faq">常见问题</a>
+    <a href="#privacy">数据与隐私</a>
+    <a href="#changelog">更新日志</a>
+  </nav>
+
+  <section id="blocked" class="alert">
+    <h2>先看这里：第一次打开被 Windows 拦截</h2>
+    <p><b>这不是病毒。</b>本软件没有购买代码签名证书，Windows 对「从网上下载、又查不到发布者」的程序会先拦一下，这是它的默认保护策略。按下面的方法放行一次，以后就不会再问。</p>
+
+    <h3>先分辨是哪种拦截</h3>
+    <table>
+      <tr><th style="width:46%">你看到的画面</th><th style="width:22%">实际是什么</th><th>怎么处理</th></tr>
+      <tr>
+        <td>蓝色窗口「<b>Windows 已保护你的电脑</b>」，下方有「更多信息」</td>
+        <td>SmartScreen<br>未知发布者</td>
+        <td>点「<b>更多信息</b>」→ 点「<b>仍要运行</b>」。只是提醒，不是报毒。</td>
+      </tr>
+      <tr>
+        <td>红色提示「<b>Windows Defender 已阻止此应用</b>」，或解压后 exe 直接消失</td>
+        <td>被当成可疑程序<br>隔离了</td>
+        <td>在 Defender 的「保护历史记录」里点「<b>还原</b>」，再把整个文件夹加入排除项。</td>
+      </tr>
+    </table>
+
+    <h3>推荐做法：解压前先解除锁定</h3>
+    <p>压缩包从 QQ / 微信 / 网盘下载后，Windows 会给它打一个「来自互联网」的标记，解压时会复制给里面每个文件，双击才会被拦。提前去掉这个标记，一次解决全部。</p>
+
+    <div class="fix">
+      <div class="item best">
+        <div class="n">1</div>
+        <div>
+          <b>右键压缩包 → 属性 → 勾选「解除锁定」<span class="tag">最省事</span></b>
+          <span>在属性窗口最下方找到「解除锁定 / Unblock」，勾上，点确定，<b>然后再解压</b>。这样解压出来的 exe 不会再被拦。</span>
+        </div>
+      </div>
+      <div class="item">
+        <div class="n">2</div>
+        <div>
+          <b>已经解压了：右键 <code>译界.exe</code> → 属性 → 勾「解除锁定」</b>
+          <span>只处理这一个文件，同样有效。图标旁边如果有个「安全警告」盾牌，说明标记还在。</span>
+        </div>
+      </div>
+      <div class="item">
+        <div class="n">3</div>
+        <div>
+          <b>换一个解压工具</b>
+          <span>用 7-Zip、Bandizip、WinRAR 解压，这类工具默认不传递「来自互联网」标记，解压出来直接能开。</span>
+        </div>
+      </div>
+      <div class="item">
+        <div class="n">4</div>
+        <div>
+          <b>什么都不想改：点「更多信息 → 仍要运行」</b>
+          <span>每次重装系统或换电脑会再问一次，同一台机器上放行过就不会重复问。</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="note warn">
+      <b>如果杀毒软件报的是具体病毒名</b>（例如 <code>Wacatac</code>、<code>Wacapew</code> 之类带 <code>!ml</code> 后缀的名字），那是机器学习模型的误报——这类引擎对「打包成单个大程序的 Python 应用」误判率偏高。请把 <b>整个解压后的文件夹</b>加入杀毒软件的信任区／排除项，不要只加 exe。
+    </div>
+  </section>
+
+  <section id="install">
+    <h2>安装</h2>
+    <p>本软件是<b>绿色便携版</b>，不需要安装 Python、不需要管理员权限，也不会写入注册表（除了创建快捷方式）。</p>
+
+    <div class="steps">
+      <div class="step">
+        <div class="n">1</div>
+        <b>解压</b>
+        <span>先把压缩包「解除锁定」（见上一节），再解压到任意目录，例如 <code>D:\译界</code>。建议不要放在 C 盘根目录或中文路径过深的文件夹。</span>
+      </div>
+      <div class="step">
+        <div class="n">2</div>
+        <b>一键安装快捷方式</b>
+        <span>双击 <code>安装到桌面.bat</code>，桌面会出现「译界」图标，以后从桌面启动即可。</span>
+      </div>
+      <div class="step">
+        <div class="n">3</div>
+        <b>启动</b>
+        <span>双击桌面的「译界」。首次启动会自动弹出本说明书，主界面直接就是「翻译用途」选择，不需要先做任何配置。</span>
+      </div>
+      <div class="step">
+        <div class="n">4</div>
+        <b>第一次点「开始翻译」</b>
+        <span>会问你一次：要不要配置翻译 API Key。选「去配置」直接跳到填 Key 的界面；选「先用免费翻译」就用 MyMemory 免费引擎开翻。选过之后不再提示。</span>
+      </div>
+    </div>
+
+    <div class="note">
+      <b>不想装快捷方式？</b> 直接双击目录里的 <code>译界.exe</code> 也能用，只是每次要自己找到它。
+    </div>
+    <div class="note warn">
+      <b>移动位置后快捷方式会失效。</b> 如果之后把整个文件夹挪到别处，重新双击一次 <code>安装到桌面.bat</code> 即可刷新快捷方式。
+    </div>
+  </section>
+
+  <section id="quickstart">
+    <h2>快速上手</h2>
+    <p>三步就能开始翻译：</p>
+    <div class="steps">
+      <div class="step">
+        <div class="n">1</div>
+        <b>选用途和范围</b>
+        <span><b>用途</b>分「视觉小说 · 实时」（画面一变就自动翻译）和「页面翻译 · 点按」（点一次翻一次）；
+        再用下面的卡片选<b>截取范围</b>：全屏 或 应用窗口（推荐，更准也更快）。</span>
+      </div>
+      <div class="step">
+        <div class="n">2</div>
+        <b>点「开始翻译」</b>
+        <span>主窗口会收起，屏幕右下出现一个圆形悬浮球，左侧边缘出现折叠箭头。</span>
+      </div>
+      <div class="step">
+        <div class="n">3</div>
+        <b>看译文</b>
+        <span>页面翻译：每点一次悬浮球 = 截屏一次、识别一次、翻译一次。视觉小说：不用点，画面有变化就自动翻译。</span>
+      </div>
+    </div>
+
+    <h3>结果去哪了？</h3>
+    <ul>
+      <li><b>译文汇总</b>：屏幕最左侧的细长箭头（▶），点一下展开，显示本次及历史译文；再点收起。</li>
+      <li><b>清空</b>：译文汇总标题右侧的小圆角按钮，点一下把已累积的译文全部清掉，计数归零；正在进行的翻译不受影响，下一句仍会正常进来。译文页默认鼠标穿透（不挡 Steam），所以这个按钮做成了独立小窗，穿透状态下也能直接点到。</li>
+      <li><b>病毒风险</b>：同样在左侧，位于译文箭头下方（⚠ 图标），点开可看当前页面的 MOD 风险评分。</li>
+      <li>悬浮球在翻译中会转动（◐◓◑◒），完成后恢复「译」字。</li>
+    </ul>
+  </section>
+
+  <section id="ui">
+    <h2>界面说明</h2>
+
+    <h3>主窗口</h3>
+    <table>
+      <tr><th style="width:170px">区域</th><th>说明</th></tr>
+      <tr><td>翻译用途</td><td>「视觉小说 · 实时」画面一有变化就自动翻译，适合剧情对话；「页面翻译 · 点按」点一次悬浮球翻一次，适合商店页、创意工坊这类静态页面。蓝色高亮的是当前用途。</td></tr>
+      <tr><td>截取范围</td><td>「全屏翻译」翻整个屏幕；「应用窗口翻译」只翻指定的那个窗口（推荐，更准也更快）。点卡片切换，蓝色描边的是当前选中项。</td></tr>
+      <tr><td>语言</td><td>左侧源语言（<code>auto</code> 为自动识别），右侧目标语言，中间箭头可对调。</td></tr>
+      <tr><td>🎮 创意工坊</td><td>勾选后用途切到「创意工坊」并自动绑定 Steam 窗口；翻译结束后译文页底部会多出一个 <b>AI 深度分析</b> 按钮，详见下一节。</td></tr>
+      <tr><td>开始翻译</td><td>启动后按钮变红为「停止翻译」。</td></tr>
+      <tr><td>退出</td><td>「开始翻译」右侧的小按钮，<b>一键完全退出</b>：停止翻译、保存设置、连同系统托盘图标一起移除，不会残留在后台。不需要二次确认，点了就走。</td></tr>
+      <tr><td>底部状态条</td><td>显示当前状态与 <kbd>F6</kbd> 提示。</td></tr>
+    </table>
+    <p class="note">「退出」和「停止翻译」是两件事：<b>停止翻译</b>只是不再截图翻译，程序仍在托盘里待命；<b>退出</b>是把程序整个关掉。托盘图标右键菜单里的「退出」效果相同。</p>
+
+    <h3>创意工坊深度分析</h3>
+    <p>翻创意工坊页面时，光看译文往往还是不敢下手装。这个功能会直接从 Steam 读取这个 MOD 的<b>完整官方数据</b>（标题、完整描述、标签、订阅数、文件大小、最后更新时间、是否被封禁），再交给 AI 出一份解读：</p>
+    <ol>
+      <li>勾选主窗口右上角的 <b>🎮 创意工坊</b>，程序会自动找到 Steam 窗口并绑定（找不到就先打开 Steam 创意工坊页面，再用「重新选择窗口」指定）。</li>
+      <li>点「开始翻译」，点悬浮球翻一次页面。</li>
+      <li>翻译结束后，译文页底部会多出 <b>🔍 AI 深度分析这个 MOD</b>，点它。</li>
+      <li>第一次会弹出一个输入框，把创意工坊链接粘进去即可（在页面右键 →「复制页面网址」；直接粘物品 ID 也行）。如果剪贴板里正好是这个链接，会跳过这一步。程序会记住上次的 ID，下次直接点就行。</li>
+      <li>几秒后弹出分析结果，分六块：<b>结论 / 这是什么 / 类型与依赖 / 安全性 / 热度与维护 / 使用建议</b>，可一键「复制全文」。</li>
+    </ol>
+    <p class="note">这里读的是 Steam 接口的原始数据，不是截图识别，所以订阅数、文件大小这些数字是准确的，折叠起来没显示的长描述也能读到。<b>不抓评论</b>——评论噪声大且容易误导，分析只基于 MOD 自身的客观信息。</p>
+    <p class="note warn">这个功能要用 AI 模型：请先在 <b>设置 → 引擎 → AI</b> 里填好 Base URL、API Key 和模型名（DeepSeek 等 OpenAI 兼容接口都行）。没配的话点分析会提示你去配置。读取 Steam 数据本身不需要任何 Key。</p>
+
+    <h3>悬浮球（屏幕右下）</h3>
+    <p><b>左键单击</b>：截屏并翻译一次。<b>右键单击</b>：打开功能菜单。</p>
+    <table>
+      <tr><th style="width:250px">右键菜单项</th><th>作用</th></tr>
+      <tr><td>回到设置</td><td>重新显示主窗口。</td></tr>
+      <tr><td>停止翻译</td><td>结束翻译，隐藏悬浮球与箭头。</td></tr>
+      <tr><td>译文页：切换鼠标穿透 / 可交互</td><td>穿透时鼠标点击直接落到游戏上，不会误点译文；可交互时能选中、滚动、复制译文。</td></tr>
+      <tr><td>译文页：切换深蓝实底 / 半透明</td><td>实底更清晰；半透明能透出背后的游戏画面。</td></tr>
+      <tr><td>译文页：显示并置前</td><td>强制把译文面板显示到最前，便于找位置。</td></tr>
+      <tr><td>译文页 / 风险面板：展开 / 收起</td><td>等价于点左侧的折叠箭头。</td></tr>
+      <tr><td>退出译界</td><td>完全退出程序。</td></tr>
+    </table>
+
+    <h3>左侧折叠箭头</h3>
+    <ul>
+      <li>默认<b>收起</b>，只在屏幕最左侧留一条细长条，显示 <b>▶</b>。</li>
+      <li>点一下<b>展开</b>，箭头变成 <b>◀</b>，显示全部内容；再点一次收回。</li>
+      <li>「译文汇总」在上，「病毒风险」在下，互不遮挡。</li>
+      <li>有新译文时，箭头会变成琥珀色提示你去看。</li>
+    </ul>
+
+    <h3>设置页</h3>
+    <p>点主窗口右上角的齿轮进入，分为<b>常规 / 引擎 / 性能 / 界面 / 关于</b>五页。</p>
+    <ul>
+      <li><b>性能</b>：内置「性能 / 综合 / 精细」三套预设，一般用「综合」即可。电脑较弱选「性能」。</li>
+      <li><b>界面</b>：可调译文页字号、宽度、鼠标穿透、深蓝实底/半透明、语言（中文/English）。</li>
+    </ul>
+  </section>
+
+  <section id="engine">
+    <h2>翻译引擎</h2>
+    <p>在<b>设置 → 引擎</b>里选择。不同引擎的速度、质量、是否需要 Key 各不相同：</p>
+    <table>
+      <tr><th style="width:180px">引擎</th><th style="width:110px">是否需要 Key</th><th>说明</th></tr>
+      <tr><td>MyMemory 免费</td><td>不需要</td><td>开箱即用，适合先试效果。有每日额度，长文本质量一般。</td></tr>
+      <tr><td>Google 免费</td><td>不需要</td><td>质量较好，但国内直连通常不通，<b>需要代理</b>。</td></tr>
+      <tr><td>百度翻译</td><td>需要</td><td>国内速度快、稳定。到百度翻译开放平台申请「通用翻译 API」，填 APPID 和密钥。</td></tr>
+      <tr><td>有道翻译</td><td>需要</td><td>到有道智云申请应用，填应用 ID 和密钥。</td></tr>
+      <tr><td>DeepL</td><td>需要</td><td>译文最自然，适合大段说明文字；免费版有额度限制。</td></tr>
+      <tr><td>AI 翻译</td><td>需要</td><td>可接 OpenAI 兼容接口（含国内各家兼容端点），能结合上下文、术语更准，速度取决于服务商。</td></tr>
+    </table>
+
+    <div class="note">
+      <b>建议：</b>先不填 Key，用 <b>MyMemory 免费</b> 跑一遍，确认截屏、OCR、显示都正常；再换成你要长期用的引擎。
+    </div>
+    <div class="note">
+      <b>第一次点「开始翻译」会问你一次</b>要不要配置 Key。当时选了「先用免费翻译」也没关系——之后在 <b>设置 → 引擎</b> 里随时能换，那个提示不会再来。
+    </div>
+    <div class="note warn">
+      <b>Key 存在哪？</b> 保存在软件目录下的 <code>config.json</code> 里，纯文本。请不要把这个文件发给别人；换电脑时也不建议整包拷贝这个文件。
+    </div>
+  </section>
+
+  <section id="keys">
+    <h2>快捷键</h2>
+    <table>
+      <tr><th style="width:150px">按键</th><th>作用</th></tr>
+      <tr><td><kbd>F6</kbd></td><td>开始 / 停止翻译（<b>主窗口有焦点时</b>有效）。</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>主窗口有焦点时：先关闭设置页，再按一次停止翻译。</td></tr>
+      <tr><td>悬浮球左键</td><td>截屏并翻译一次（这是日常最常用的操作）。</td></tr>
+    </table>
+    <div class="note warn">
+      <b>注意：</b>开始翻译后主窗口会隐藏，此时 <kbd>F6</kbd> 不再响应。要停止翻译，请<b>右键悬浮球 → 停止翻译</b>，或从系统托盘图标菜单里停止。
+    </div>
+  </section>
+
+  <section id="faq">
+    <h2>常见问题</h2>
+
+    <details>
+      <summary>双击 exe 没反应 / 一闪就没了</summary>
+      <p>先确认解压是否完整：目录里应当同时有 <code>译界.exe</code> 和 <code>_internal</code> 文件夹，两者必须在一起。如果只把 exe 单独拷出来，是打不开的。另外，如果第一次打开被 Windows 拦截，处理办法见文档开头的 <a href="#blocked">「首次打开被拦截？」</a> 一节。</p>
+    </details>
+
+    <details>
+      <summary>点悬浮球后提示「未检测到需翻译的文字」</summary>
+      <p>说明截屏成功，但画面里没有识别到文字。常见原因：目标内容还没加载出来、字体太小、画面被其他窗口挡住、或者选错了模式（窗口模式选了错误的窗口）。换一张有清晰文字的界面再试一次。</p>
+    </details>
+
+    <details>
+      <summary>译文位置不对 / 挡住重要内容</summary>
+      <p>译文面板默认贴屏幕左侧。可以在<b>设置 → 界面</b>里调整宽度与字号；面板支持鼠标穿透，正常操作游戏时不会被挡住点击。</p>
+    </details>
+
+    <details>
+      <summary>翻译很慢</summary>
+      <p>按顺序排查：① 换成「性能」预设；② 窗口模式比全屏模式快很多；③ 免费引擎（MyMemory）本身响应不稳定，换付费引擎会明显变快；④ 首次翻译要加载 OCR 模型，会慢几秒，之后正常。</p>
+    </details>
+
+    <details>
+      <summary>提示额度用完 / 401 / 403</summary>
+      <p>说明所选引擎的 Key 无效或额度耗尽。到对应平台检查额度与 Key 是否正确，或在设置里临时换成 MyMemory 免费引擎。</p>
+    </details>
+
+    <details>
+      <summary>怎么彻底卸载？</summary>
+      <p>删除桌面快捷方式，再删除整个软件文件夹即可，不残留注册表项。软件生成的翻译缓存与配置都在该文件夹内（<code>config.json</code>、<code>data\translate_cache.db</code>），一起删掉就干净了。</p>
+    </details>
+
+    <details>
+      <summary>病毒风险评分是怎么来的？</summary>
+      <p>程序会从识别到的文字里读取<b>评论数、订阅/收藏数、评论区是否关闭</b>等信息，用规则模型给出 0~100 的评分。分数越高越安全，低分只代表「可疑」，不等于确认有病毒，请结合来源自行判断。</p>
+    </details>
+  </section>
+
+  <section id="privacy">
+    <h2>数据与隐私</h2>
+    <ul>
+      <li><b>OCR 在本地完成</b>：文字识别用的是本机运行的模型，截图不会上传。</li>
+      <li><b>只有文字会发出去</b>：发给你所选翻译引擎的是<b>识别出来的文本</b>，不是图片。</li>
+      <li><b>缓存留在本地</b>：翻译结果缓存在软件目录的 <code>data</code> 文件夹里，用于减少重复请求，可随时删除。</li>
+      <li><b>不会采集使用数据</b>：没有账号体系，不上报统计信息。</li>
+    </ul>
+    <div class="note">
+      如果你处理的是敏感内容，建议使用本地或自建的 AI 翻译接口，或直接选用不需要联网的替代方案。
+    </div>
+  </section>
+
+  <section id="changelog">
+    <h2>更新日志</h2>
+
+    <h3>v3.20（2026-12-08）</h3>
+
+    <p><b>三种模式各有各的翻译风格，不再共用一套说法</b></p>
+    <ul>
+      <li>「视觉小说」按对话翻译：口语、人称、敬语关系和情绪都保留，不会翻成公文腔。</li>
+      <li>「页面翻译」按界面翻译：短句、术语统一，按钮和菜单项不会翻得又长又绕。</li>
+      <li>「创意工坊」按商店页翻译：MOD 名、版本号、价格、作者名等原始标识原样保留。</li>
+      <li>只有勾选「创意工坊」时才会做 MOD 病毒风险分析；其他模式不再为它消耗 API 额度，界面也不会冒出无关的风险提示。</li>
+    </ul>
+
+    <p><b>AI 缓存更省额度，也更贴合当前画面</b></p>
+    <ul>
+      <li>「页面翻译」和「创意工坊」两个模式，AI 译文缓存只在 <b>3 分钟内</b>有效：同一屏里重复的文字（同名按钮、重复菜单项）照样直接复用，不会重复花钱。</li>
+      <li>超过 3 分钟的旧译文会自动丢掉，下一次翻译重新交给 AI 按当前画面判断，不会把几分钟前、甚至上一个界面的译文糊到新画面上。</li>
+      <li>三个清理时机：点译文页右上角的「清空」立即清；退出软件立即清；平时每 3 分钟自动清一次过期内容。</li>
+      <li>「视觉小说」模式不受影响：台词在剧情里反复出现，缓存长期保留，翻过的句子不再重复请求。</li>
+    </ul>
+
+    <div class="note">
+      <b>说明：</b>缓存文件仍是软件目录下的 <code>data\translate_cache.db</code>，随时可以整个删掉；删掉只影响下一次翻译的速度，不会影响设置和已经显示的译文。缓存文件被占用或损坏时，软件只会少一些「0 延迟命中」，翻译仍会照常进行，也不会因此卡住退出。
+    </div>
+
+    <h3>v3.10（2026-12-07）</h3>
+
+    <p><b>新增：防截屏开关</b></p>
+    <ul>
+      <li>译文页顶部新增「防截屏：开 / 关」按钮，<b>默认开启</b>，关闭后重启软件仍保持你的选择。</li>
+      <li>开关统一作用于全部翻译浮层：译文页、原文译文覆盖层、风险面板、悬浮球、折叠箭头和清空按钮。主窗口本身不受影响。</li>
+      <li>开启时浮层不会出现在截图 / 录屏中；关闭时浮层可与画面一起被截取。按钮自身也是浮层，状态会跟随开关。</li>
+      <li>按钮是独立顶层窗口：即使译文页处于鼠标穿透状态，也可以直接点击它；右键悬浮球切换穿透后可滚动译文。</li>
+    </ul>
+
+    <p><b>修复：窗口选择与滚动</b></p>
+    <ul>
+      <li>「重新选择窗口」改用自绘选择列表，消除对话框发黑和关闭后残留不可见置顶窗口的问题；同名窗口带序号显示，不会再绑错目标。</li>
+      <li>设置页五个页签（常规 / 翻译源 / 性能 / 界面 / 开发者）均可滚到底；鼠标在右侧内容区时滚轮直接滚动内容，<kbd>Ctrl</kbd>+滚轮仍可调节滑块。</li>
+      <li>译文汇总页长文本按实际宽度计算换行高度，超过一屏时滚轮和滚动条都能滚到最后一段；加载过程中也仍可滚动，文字依然可以选中复制。</li>
+    </ul>
+
+    <div class="note warn">
+      <b>兼容性提示：</b>「防截屏」依赖 Windows 10 2004（build 19041）及以上版本。老系统会自动回退为「截图时显示黑块」（内容仍不会泄露），按钮显示「防截屏：开（兼容）」；若系统接口调用失败，按钮会显示「防截屏：不可用」，不会假装已开启。
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="rule"></div>
+  译界 TransLens v3.20 · 本说明书随软件分发，可随时双击目录中的「使用说明.html」重新打开
+</footer>
+
+</body>
+</html>

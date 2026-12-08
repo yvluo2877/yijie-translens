@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""译界 TransLens v3.10 便携版打包（onedir）
+"""译界 TransLens v3.20 便携版打包（onedir）
 
 与 shiyi.spec（onefile）的区别：
 - onedir 启动快、DLL 路径稳，PySide6 + onnxruntime 更不容易出问题；

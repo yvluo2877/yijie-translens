@@ -13,8 +13,12 @@ from PySide6.QtWidgets import (
     QListWidget
 )
 
-from shiyi.config import config, save_config, DEFAULT_CONFIG, PRESETS, RES_DIR
+from shiyi.config import (config, save_config, DEFAULT_CONFIG, PRESETS, RES_DIR,
+                          active_purpose)
 from shiyi import api_stats
+from shiyi.cache_policy import CacheJanitor, flush_on_exit
+from shiyi.cache_policy import flush as flush_session_cache
+from shiyi.cache_policy import is_ephemeral
 from shiyi.i18n import tr
 from shiyi.translation import PROVIDERS, translate_one, translate_pool
 from shiyi.capture import (
@@ -1421,7 +1425,7 @@ class SettingsPanel(QFrame):
 
         # 黄金级引擎开关项（内联卡片）
         gold_items = [
-            ('翻译结果缓存', 'SQLite 持久化缓存翻译结果，重复内容 0 延迟',
+            ('翻译结果缓存', 'SQLite 持久化缓存译文：视觉小说长期复用；页面翻译 / 创意工坊 3 分钟过期，点「清空」或退出时立即清理',
                 'enable_cache', True, _CACHE_AVAILABLE),
             ('增量 OCR（脏矩形）', '仅识别屏幕变化区域，全屏翻译速度提升显著',
                 'enable_incremental_ocr', True, _DXGI_AVAILABLE),
@@ -1923,6 +1927,10 @@ class SettingsPanel(QFrame):
         try:
             cs = cache_stats()
             info_lines.append(f'翻译缓存: {cs["entries"]} 条 / {cs["size_kb"]} KB')
+            from shiyi.cache_policy import EPHEMERAL_PURPOSES
+            from shiyi.translate_cache import count as cache_count
+            info_lines.append(
+                f'短命缓存(3 分钟): {cache_count(EPHEMERAL_PURPOSES)} 条')
         except Exception:
             info_lines.append('翻译缓存: 不可用')
         for line in info_lines:
@@ -2033,6 +2041,10 @@ class SettingsWindow(QWidget):
         self.setWindowIcon(self.logo_icon)
         self.initUI()
         self.init_tray()
+        # 短命缓存清扫：页面翻译 / 创意工坊每 3 分钟丢掉过期条目，
+        # 视觉小说明不参与（见 shiyi/cache_policy.py）
+        self._cache_janitor = CacheJanitor(self)
+        self._cache_janitor.start()
         QTimer.singleShot(100, self._preload_ocr)
 
     def paintEvent(self, event):
@@ -2170,7 +2182,7 @@ class SettingsWindow(QWidget):
         self.workshop_cb.setChecked(bool(config.get('workshop_mode', False)))
         self.workshop_cb.setToolTip(tr(
             '翻译 Steam 创意工坊：勾选后用途切到创意工坊，自动绑定 Steam 窗口；'
-            '翻译结束后会多出一个「AI 深度分析」按钮'))
+            '仅此模式会做病毒 MOD 风险分析，翻译结束后还会多出「AI 深度分析」按钮'))
         self.workshop_cb.setStyleSheet(T.checkbox_qss(box=16, radius=4, accent=T.OK))
         self.workshop_cb.toggled.connect(self._on_workshop_toggled)
         purpose_row.addWidget(self.workshop_cb)
@@ -2421,11 +2433,8 @@ class SettingsWindow(QWidget):
             btn.setStyleSheet(T.btn_secondary(radius=T.R_MD, pad='0 14px'))
 
     def _current_purpose(self):
-        """当前用途：'vn' | 'page' | 'workshop'"""
-        if config.get('workshop_mode', False):
-            return 'workshop'
-        purpose = config.get('translation_purpose', 'page')
-        return purpose if purpose in ('vn', 'page') else 'page'
+        """当前用途：'vn' | 'page' | 'workshop'（统一走 config.active_purpose）"""
+        return active_purpose()
 
     def _is_realtime(self):
         """视觉小说用途走实时轮询；页面翻译 / 创意工坊都是一次一点按"""
@@ -2448,6 +2457,8 @@ class SettingsWindow(QWidget):
             return
         if self.running:
             self.stop_translation()
+        # 离开短命用途（页面翻译 / 创意工坊）时，它的缓存立即作废
+        old_purpose = active_purpose()
         config['translation_purpose'] = key
         # 选用途等于离开创意工坊
         if config.get('workshop_mode'):
@@ -2455,17 +2466,26 @@ class SettingsWindow(QWidget):
             self.workshop_cb.blockSignals(True)
             self.workshop_cb.setChecked(False)
             self.workshop_cb.blockSignals(False)
+        if is_ephemeral(old_purpose) and old_purpose != active_purpose():
+            flush_session_cache((old_purpose,))
         save_config(config)
         self._refresh_purpose_ui()
         self._set_workshop_option_visible(False)
+        # 离开创意工坊后，上一次留下的病毒风险面板不应继续挂在屏幕上
+        self.risk_panel.hide_panel()
         self.status_label.setText(
             tr('用途：视觉小说（实时翻译）') if key == 'vn'
             else tr('用途：页面翻译（点按截屏）'))
 
     def _on_workshop_toggled(self, checked):
         """创意工坊开关：勾选即切用途 + 自动绑定 Steam 窗口"""
+        old_purpose = active_purpose()
         config['workshop_mode'] = bool(checked)
         save_config(config)
+        # 退出创意工坊时清掉它的短命缓存；进入创意工坊则清掉刚离开的页面缓存
+        new_purpose = active_purpose()
+        if old_purpose != new_purpose and is_ephemeral(old_purpose):
+            flush_session_cache((old_purpose,))
         if checked:
             found = find_steam_window()
             if found:
@@ -2478,6 +2498,8 @@ class SettingsWindow(QWidget):
                     tr('已切到创意工坊：没找到 Steam 窗口，请先打开创意工坊页面'))
         else:
             self._set_workshop_option_visible(False)
+            # 退出创意工坊立即收起病毒风险面板，避免残留旧结果
+            self.risk_panel.hide_panel()
             self.status_label.setText(tr('已退出创意工坊用途'))
         self._refresh_purpose_ui()
 
@@ -3169,6 +3191,12 @@ class SettingsWindow(QWidget):
         except Exception:
             pass
 
+        # 关闭时清理：页面翻译 / 创意工坊的短命缓存立即作废并把 WAL 落盘
+        try:
+            flush_on_exit()
+        except Exception:
+            pass
+
         # 托盘图标必须显式移除，否则会残留在通知区域
         try:
             self.tray.hide()
@@ -3211,6 +3239,11 @@ class SettingsWindow(QWidget):
         if self.worker and self.worker.isRunning():
             self.worker.wait(3000)
         save_config(config)
+        # 关闭时清理短命缓存（页面翻译 / 创意工坊）
+        try:
+            flush_on_exit()
+        except Exception:
+            pass
         self.tray.hide()
         self.overlay.close()
         self.reading_page.close()

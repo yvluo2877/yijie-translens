@@ -1,17 +1,19 @@
-# TransLens v3.10
+# TransLens v3.20
 
 [中文](README.md) | [English](README_EN.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.8%2B-3776AB.svg)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows-0078D4.svg)]()
-[![Version](https://img.shields.io/badge/Version-3.10-2ea44f.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-3.20-2ea44f.svg)](CHANGELOG.md)
 
 > Real-time screen translation tool · for games / videos / web pages
 
 Automatically captures on-screen text → OCR recognition → translation → overlay display at original position. Supports three translation modes (fullscreen / application window / region), integrates AI translation engine, and provides rich performance and UI customization options.
 
 v3.0 introduces the **Golden Engine** (DXGI acceleration + incremental OCR + multi-scale recognition + temporal-spatial filtering + SQLite cache), dramatically improving translation speed and accuracy.
+
+Since v3.20, AI translation cache in Page and Workshop modes uses a **3-minute rolling window**: cleared immediately when you press Clear or quit the app, and expired entries are swept every 3 minutes. Visual-novel cache is kept long-term. Repeated text still hits the cache with zero latency, so you save quota without pasting stale translations onto new screens.
 
 ## Features
 
@@ -278,7 +280,7 @@ yijie-translens/
 ├── docs/                       # Documentation images
 ├── tests/                      # Test scripts
 ├── tools/
-│   ├── offline_checks.py       # Offline self-check (14 checks, no network / API key needed)
+│   ├── offline_checks.py       # Offline self-check (15 checks, no network / API key needed)
 │   ├── make_release.py         # Assemble release folder + zip
 │   └── make_logo.py            # Generate icons
 ├── shiyi_portable.spec         # PyInstaller config (portable onedir)
