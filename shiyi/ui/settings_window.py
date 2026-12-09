@@ -477,7 +477,7 @@ class ModeCard(QFrame):
         icon_wrap_lay = QVBoxLayout(self.icon_wrap)
         icon_wrap_lay.setContentsMargins(0, 0, 0, 0)
         icon_wrap_lay.setAlignment(Qt.AlignCenter)
-        self._icon_white = _make_mode_icon(mode_key, 48, color='#ffffff')
+        self._icon_white = _make_mode_icon(mode_key, 48, color=T.WHITE)
         self._icon_blue = _make_mode_icon(mode_key, 48, color=T.BLUE_600)
         self.icon_label = QLabel()
         self.icon_label.setAlignment(Qt.AlignCenter)
@@ -933,7 +933,7 @@ class SettingsPanel(QFrame):
             'desc': '最快翻译速度，降低 OCR 分辨率与检测灵敏度',
             'detail': 'OCR↓ · 阈值↑ · 间隔↓',
             'color': T.OK,
-            'bg': '#EAFBF5',
+            'bg': T.OK_BG,
         },
         'balanced': {
             'name': '综合',
@@ -947,7 +947,7 @@ class SettingsPanel(QFrame):
             'desc': '最高准确度，高分辨率 OCR，严格检测',
             'detail': 'OCR↑ · 阈值↓ · 多帧确认↑',
             'color': T.WARN,
-            'bg': '#FFF7EA',
+            'bg': T.WARN_BG,
         },
     }
 
@@ -1688,15 +1688,29 @@ class SettingsPanel(QFrame):
 
         重启原因：语言切换、预设参数等需要全新进程才能确保所有 UI 文本、
         OCR 参数、缓存等完全重新加载，避免半刷新状态。
+
+        「初始化」只重置界面偏好与参数，**不碰 API Key**：
+        Key 是用户花钱配的凭据，不属于界面偏好，重置掉等于让用户重新
+        申请一遍。凭据原样保留，只有真正「恢复出厂设置」才清除。
         """
         from shiyi.ui.welcome_wizard import WelcomeWizard
-        # 先重置 config 到默认值（但保留 first_run_completed，避免重复弹窗）
+        # 先重置 config 到默认值（但保留 first_run_completed 与所有凭据）
         import copy
         defaults = copy.deepcopy(DEFAULT_CONFIG)
         first_run_flag = config.get('first_run_completed', True)
+        # 保留各引擎的密钥 / AppID / Secret
+        creds = {}
+        for key in ('ai', 'baidu', 'youdao', 'deepl', 'mymemory'):
+            old = config.get(key)
+            if isinstance(old, dict):
+                creds[key] = copy.deepcopy(old)
         config.clear()
         config.update(defaults)
         config['first_run_completed'] = first_run_flag
+        for key, val in creds.items():
+            merged = dict(config.get(key) or {})
+            merged.update(val)
+            config[key] = merged
         save_config(config)
 
         # 弹出引导对话框（is_reset=True 显示「初始化设置」标题）
@@ -2533,7 +2547,7 @@ class SettingsWindow(QWidget):
 
         config['workshop_last_id'] = file_id
         try:
-            save_config()
+            save_config(config)
         except Exception:
             pass
 

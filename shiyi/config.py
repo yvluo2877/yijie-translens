@@ -26,8 +26,12 @@ else:
 DATA_DIR = os.path.join(PROJECT_ROOT, 'data')
 
 CONFIG_FILE = os.path.join(PROJECT_ROOT, 'config.json')
-# 词典是随包只读资源，必须从资源根找，不能落到可写根
+# 词典分「只读默认」和「用户可写」两份：
+#   · DEFAULT_DICT_FILE —— 随包分发的只读资源（打包后在 _MEIPASS 里，不可写）
+#   · USER_DICT_FILE    —— 用户自己的词典，放在可写根（exe 同级 / 项目根）
+# 打包版如果往 _MEIPASS 写词典，重启就没了（临时目录被清），所以必须分开。
 DEFAULT_DICT_FILE = os.path.join(RES_DIR, 'data', 'game_dict.json')
+USER_DICT_FILE = os.path.join(PROJECT_ROOT, 'data', 'game_dict.json')
 
 # ============================================================
 # 预设配置（常规页：性能 / 综合 / 精细）
@@ -288,17 +292,33 @@ def save_config(cfg):
 
 
 def load_game_dict():
-    if os.path.exists(DEFAULT_DICT_FILE):
+    """读游戏术语词典。
+
+    先读用户自己的词典（可写根），没有再读随包分发的默认词典。
+    两者内容合并：默认词典是随包的，用户词典覆盖同名条目。
+    """
+    merged = {}
+    for path in (DEFAULT_DICT_FILE, USER_DICT_FILE):
+        if not os.path.exists(path):
+            continue
         try:
-            with open(DEFAULT_DICT_FILE, 'r', encoding='utf-8') as f:
-                return json.load(f)
+            with open(path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                merged.update(data)
         except Exception:
             pass
-    return {}
+    return merged
 
 
 def save_game_dict(d):
-    with open(DEFAULT_DICT_FILE, 'w', encoding='utf-8') as f:
+    """写游戏术语词典。
+
+    只写用户可写的那份（打包版即 exe 同级的 data/），绝不写随包资源 ——
+    _MEIPASS 是 PyInstaller 的临时解压目录，写进去重启就没了。
+    """
+    os.makedirs(os.path.dirname(USER_DICT_FILE), exist_ok=True)
+    with open(USER_DICT_FILE, 'w', encoding='utf-8') as f:
         json.dump(d, f, ensure_ascii=False, indent=2)
 
 

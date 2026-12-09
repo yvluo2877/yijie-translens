@@ -5,9 +5,6 @@
 支持多实例和更好的测试性。
 """
 
-import numpy as np
-
-
 class TranslationState:
     """翻译流程状态容器
     

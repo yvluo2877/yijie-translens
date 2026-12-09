@@ -8,7 +8,7 @@ from concurrent.futures import as_completed
 
 from PySide6.QtCore import QThread, Signal
 
-from shiyi.translation import translate_one, is_target_language, translate_pool
+from shiyi.translation import translate_one, translate_pool
 from shiyi.capture import (get_window_rect, capture_fullscreen, capture_region,
                            capture_window, is_window_foreground, is_window_minimized)
 from shiyi.config import config, active_purpose
@@ -51,6 +51,9 @@ _re_chinese = re.compile(r'[\u4E00-\u9FFF]')
 _re_english = re.compile(r'[a-zA-Z]')
 _re_japanese = re.compile(r'[\u3040-\u309F\u30A0-\u30FF]')
 _re_korean = re.compile(r'[\uAC00-\uD7AF\u1100-\u11FF]')
+
+# 拉丁字母系语言：字符集完全相同，彼此无法靠脚本区分
+_LATIN_LANGS = ('en', 'fr', 'de', 'es')
 
 
 def _patch_ort_for_cpu():
@@ -130,15 +133,62 @@ def _patch_ort_for_cpu():
 _patch_success = _patch_ort_for_cpu()
 
 
-def _count_lang_chars(text, lang):
-    if lang == 'zh-CN':
-        return len(_re_chinese.findall(text))
-    elif lang == 'en':
-        return len(_re_english.findall(text))
-    elif lang == 'ja':
-        return len(_re_japanese.findall(text))
-    elif lang == 'ko':
-        return len(_re_korean.findall(text))
+def _count_scripts(text):
+    """按书写体系统计字符数。
+
+    中日共用 U+4E00–U+9FFF 汉字码位，光看码位分不出「日本語の漢字」和
+    「中文汉字」——所以汉字单独统计，由调用方结合假名等上下文判断归属。
+    """
+    return {
+        'han': len(_re_chinese.findall(text)),
+        'kana': len(_re_japanese.findall(text)),
+        'latin': len(_re_english.findall(text)),
+        'hangul': len(_re_korean.findall(text)),
+    }
+
+
+def _is_already_dest(text, src_lang, dest_lang, kana_hint):
+    """文本是否已经就是目标语言（不需要翻译）。
+
+    「已经译好」的判断依赖目标语言的书写体系是否独占：
+
+      · zh-CN 与 ja 共用汉字码位，靠「假名」消歧：本行有假名、整屏有假名、
+        或用户明确指定源语言是日文时，汉字都算日文，不能当成中文跳过；
+      · ja 的假名、ko 的谚文是独占体系，出现即判定为已是目标语言；
+      · 拉丁字母系（en/fr/de/es）内部无法区分：源语言是另一个拉丁语言时
+        一律翻译（否则 en→fr 永远翻不了），源语言是 auto 时保守跳过。
+    """
+    counts = _count_scripts(text)
+    total = len(text)
+    threshold = max(1, total * 0.3)
+
+    if dest_lang == 'zh-CN':
+        ja_ish = (counts['kana'] > 0 or kana_hint is True or src_lang == 'ja')
+        return (counts['han'] > 0 and counts['kana'] == 0 and not ja_ish
+                and counts['han'] >= threshold)
+    if dest_lang == 'ja':
+        return counts['kana'] > 0 and counts['kana'] >= threshold
+    if dest_lang == 'ko':
+        return counts['hangul'] > 0 and counts['hangul'] >= threshold
+    if dest_lang in _LATIN_LANGS:
+        if src_lang == 'auto' or src_lang == dest_lang:
+            return counts['latin'] > 0 and counts['latin'] >= threshold
+        return False
+    return False
+
+
+def _count_src_chars(text, src_lang, counts):
+    """文本里属于源语言的字符数（用于「像不像源语言」的判断）。"""
+    if src_lang == 'ja':
+        # 日文大量使用汉字，源语言计数必须包含汉字
+        return counts['kana'] + counts['han']
+    if src_lang == 'zh-CN':
+        # 含假名的行是日文，不算中文
+        return 0 if counts['kana'] else counts['han']
+    if src_lang == 'ko':
+        return counts['hangul']
+    if src_lang in _LATIN_LANGS:
+        return counts['latin']
     return len(text)
 
 
@@ -178,7 +228,12 @@ def _is_url_or_meaningless(text):
     return False
 
 
-def _should_translate(text, src_lang, dest_lang):
+def _should_translate(text, src_lang, dest_lang, kana_hint=None):
+    """文本是否需要翻译。
+
+    kana_hint：本屏其它文本是否出现过假名。用来消解中日汉字歧义 ——
+    屏幕上有假名说明这屏是日文，其中纯汉字的行也是日文，不能当成中文跳过。
+    """
     if not text or not text.strip():
         return False
 
@@ -191,30 +246,29 @@ def _should_translate(text, src_lang, dest_lang):
     if config.get('filter_url_meaningless', True) and _is_url_or_meaningless(stripped):
         return False
 
-    # 自动检测模式：翻译所有非目标语言的文本
-    if src_lang == 'auto':
-        dest_count = _count_lang_chars(stripped, dest_lang)
-        if dest_count > 0 and dest_count >= max(1, total * 0.3):
-            return False  # 主要是目标语言，不翻译
-        return True
-
-    src_count = _count_lang_chars(stripped, src_lang)
-    dest_count = _count_lang_chars(stripped, dest_lang)
-
-    # 如果文本主要是目标语言，不翻译
-    if dest_count > 0 and dest_count >= max(1, src_count):
+    # 已经是目标语言 → 不翻译（省一次 API）
+    if _is_already_dest(stripped, src_lang, dest_lang, kana_hint):
         return False
 
-    # 如果文本不包含源语言字符，也不包含目标语言字符，保留（可能是特殊文本）
-    if src_count == 0 and dest_count == 0:
+    # 源语言 == 目标语言：没有可翻的
+    if src_lang == dest_lang:
+        return False
+
+    # 自动检测模式：只要不是目标语言就翻
+    if src_lang == 'auto':
         return True
 
-    if total > 0:
-        src_ratio = src_count / total
-        if src_ratio < 0.2 and src_count < 2:
-            return False
+    # 源语言和目标语言的字符都没有：可能是符号 / 特殊文本，照常翻译
+    counts = _count_scripts(stripped)
+    src_count = _count_src_chars(stripped, src_lang, counts)
+    if src_count == 0:
+        return True
 
-    return is_target_language(text, src_lang)
+    src_ratio = src_count / total
+    if src_ratio < 0.2 and src_count < 2:
+        return False
+
+    return True
 
 
 def _should_emit(text, translated, dest_lang):
@@ -627,12 +681,20 @@ class TranslationWorker(QThread):
 
             dirty_rects = []
             if incremental_active:
-                block_size = config.get('dirty_block_size', 32)
-                threshold = config.get('dirty_threshold', 8)
-                dirty_rects = compute_dirty_rects(prev_frame, img, block_size, threshold)
-                if not dirty_rects:
-                    _finish('画面无变化，跳过 OCR')
-                    return
+                if prev_frame.shape != img.shape:
+                    # 尺寸变了（切模式 / 改分辨率 / 换显示器）：
+                    # 不能当成「画面无变化」——那样 prev_frame 永远更新不上，
+                    # 之后每一帧都被判成无变化，翻译彻底卡死。
+                    # 尺寸不一致时本轮直接放弃增量，走全屏 OCR。
+                    incremental_active = False
+                    _state.prev_ocr_results = None
+                else:
+                    block_size = config.get('dirty_block_size', 32)
+                    threshold = config.get('dirty_threshold', 8)
+                    dirty_rects = compute_dirty_rects(prev_frame, img, block_size, threshold)
+                    if not dirty_rects:
+                        _finish('画面无变化，跳过 OCR')
+                        return
 
             # 保存当前帧用于下一轮差分
             _state.prev_frame = img.copy()
@@ -773,6 +835,16 @@ class TranslationWorker(QThread):
             to_translate = []
             raw_texts = []
 
+            # 整屏是否出现过假名：用来消解中日汉字歧义。
+            # 屏幕上出现假名说明这一屏是日文，其中「只有汉字、没有假名」的
+            # 行也是日文（游戏里的专有名词、按钮常见），不能当成中文跳过。
+            kana_hint = False
+            if result and self.dest_lang in ('zh-CN', 'zh', 'zh-TW', 'zh-HK'):
+                for item in result:
+                    if item and len(item) >= 2 and item[1] and _re_japanese.search(item[1]):
+                        kana_hint = True
+                        break
+
             if result:
                 for item in result:
                     if not item or len(item) < 2:
@@ -787,7 +859,8 @@ class TranslationWorker(QThread):
                         continue
                     if conf < _to_float(config.get('ocr_conf_threshold', 40), 100, 0.4):
                         continue
-                    if not _should_translate(text, self.src_lang, self.dest_lang):
+                    if not _should_translate(text, self.src_lang, self.dest_lang,
+                                             kana_hint=kana_hint):
                         continue
                     # 纯数字/符号（如 ★★★★★、(45,168)）和网址不需要翻译
                     if not any(ch.isalpha() for ch in text):
@@ -870,7 +943,7 @@ class TranslationWorker(QThread):
                 try:
                     cached_translations, missed_indices = _cache_get_batch(
                         texts_only, self.src_lang, self.dest_lang,
-                        purpose=cache_purpose)
+                        purpose=cache_purpose, provider=self.provider)
                 except Exception as e:
                     # 缓存库被占用 / 损坏时降级为「全部未命中」，翻译照常进行
                     print(f'[cache] 读取失败，按未命中处理: {e}')
@@ -913,7 +986,7 @@ class TranslationWorker(QThread):
                 base_url = ai_cfg.get('base_url', '')
                 model = ai_cfg.get('model', '')
 
-                if model and (api_key or 'deepseek' not in base_url.lower()):
+                if model and (api_key or 'deepseek' not in (base_url or '').lower()):
                     from shiyi.translation import translate_ai_batch
                     # 同一屏里常有重复文本（多个同名按钮、重复菜单项）：先按文本
                     # 去重再请求，只把不重复的交给模型，重复部分直接复用译文。
@@ -998,7 +1071,8 @@ class TranslationWorker(QThread):
                 try:
                     _cache_put_batch(cache_writes_text, cache_writes_trans,
                                      self.src_lang, self.dest_lang,
-                                     purpose=cache_purpose)
+                                     purpose=cache_purpose,
+                                     provider=self.provider)
                 except Exception as e:
                     # 写缓存失败只影响下次命中率，不该让本次译文丢掉
                     print(f'[cache] 写入失败，已忽略: {e}')

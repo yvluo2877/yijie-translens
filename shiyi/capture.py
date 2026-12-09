@@ -1,7 +1,6 @@
 """屏幕截图与窗口枚举（Windows）"""
 
 import ctypes
-import hashlib
 import os
 import sys
 import threading

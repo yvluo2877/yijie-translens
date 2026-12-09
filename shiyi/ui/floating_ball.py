@@ -1,6 +1,6 @@
 """可拖动悬浮球：点按一次 = 截屏一次 + 翻译一次。"""
 
-from PySide6.QtCore import Qt, Signal, QPoint, QTimer
+from PySide6.QtCore import Qt, Signal, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget, QApplication, QMenu
 
@@ -52,9 +52,9 @@ class FloatingBall(QWidget):
     def _style(self, color):
         return f'''
             QLabel {{
-                color: #ffffff;
+                color: {T.WHITE};
                 background-color: {color};
-                border: 2px solid rgba(255,255,255,210);
+                border: 2px solid rgba({T.WHITE_RGB}, 210);
                 border-radius: {self.SIZE // 2}px;
             }}
         '''

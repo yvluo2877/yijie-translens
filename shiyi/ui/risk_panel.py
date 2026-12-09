@@ -1,7 +1,7 @@
 """屏幕侧边的病毒 MOD 风险面板"""
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont, QGuiApplication
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QFrame, QLabel, QVBoxLayout, QHBoxLayout, QWidget
 
 from shiyi.capture import make_click_through, exclude_from_capture

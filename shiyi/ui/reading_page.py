@@ -3,7 +3,7 @@
 import sys
 
 from PySide6.QtCore import Qt, QTimer, Signal, QPoint
-from PySide6.QtGui import QFont, QGuiApplication
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QWidget, QLabel, QVBoxLayout, QHBoxLayout, QGridLayout, QFrame,
     QScrollArea, QSizePolicy, QPushButton, QToolTip
@@ -458,7 +458,7 @@ class TranslationPage(QWidget):
         self.overlay.setObjectName('loadingOverlay')
         self.overlay.setStyleSheet(f'''
             QFrame#loadingOverlay {{
-                background: rgba(4, 12, 26, 232);
+                background: {T.HUD_BG};
                 border: 1px solid {T.HUD_LINE};
                 border-radius: {T.R_MD}px;
             }}

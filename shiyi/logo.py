@@ -1,7 +1,6 @@
 """Logo 加载与生成"""
 
 import os
-import math
 
 from PySide6.QtCore import Qt, QRect, QPointF, QRectF
 from PySide6.QtGui import (QFont, QIcon, QPixmap, QPainter, QColor, QPen,

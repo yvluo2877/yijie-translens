@@ -1,6 +1,6 @@
 """翻译覆盖层 - 文字自适应尺寸，位置稳定"""
 
-from PySide6.QtCore import Qt, QRect, QSize
+from PySide6.QtCore import Qt, QRect
 from PySide6.QtGui import QFont, QGuiApplication
 from PySide6.QtWidgets import QWidget, QLabel
 
@@ -38,13 +38,15 @@ def _make_label_stylesheet():
     """根据当前 config 生成 QLabel 样式（opacity/border-radius）"""
     a = _opacity()
     r = _border_radius()
+    # 色值取自 theme（硬约束 #1：业务代码不出现字面色值）；
+    # 背景与边框的 alpha 随「背景不透明度」滑块变化，所以用 theme 的 RGB 基元拼 rgba。
     return f'''
         QLabel {{
-            color: #ffffff;
-            background-color: rgba(8, 20, 40, {a});
+            color: {T.HUD_TEXT};
+            background-color: rgba({T.HUD_BG_RGB}, {a});
             padding: 6px 10px;
             border-radius: {r}px;
-            border: 1px solid rgba(120, 190, 255, 120);
+            border: 1px solid rgba({T.HUD_LINE_RGB}, 120);
         }}
     '''
 # QSS: padding:6px 10px + border:1px → 实际水平占用 10+10+1+1=22px

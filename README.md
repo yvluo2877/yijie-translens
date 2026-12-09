@@ -1,11 +1,11 @@
-# 译界 v3.20
+# 译界 v3.21
 
 [中文](README.md) | [English](README_EN.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.8%2B-3776AB.svg)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows-0078D4.svg)]()
-[![Version](https://img.shields.io/badge/Version-3.20-2ea44f.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-3.21-2ea44f.svg)](CHANGELOG.md)
 
 > 实时屏幕翻译工具 · 面向游戏 / 视频 / 网页场景
 

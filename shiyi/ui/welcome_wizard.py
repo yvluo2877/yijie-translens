@@ -262,7 +262,8 @@ class WelcomeWizard(QDialog):
 
         self.title_sub = QLabel()
         self.title_sub.setFont(QFont('Microsoft YaHei', 9))
-        self.title_sub.setStyleSheet('color: rgba(255,255,255,200); background: transparent;')
+        self.title_sub.setStyleSheet(
+            f'color: rgba({T.WHITE_RGB}, 200); background: transparent;')
         title_col.addWidget(self.title_sub)
         h_lay.addLayout(title_col, 1)
         outer.addWidget(header)

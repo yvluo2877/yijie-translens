@@ -1,7 +1,6 @@
 """翻译核心：多翻译源（含 AI 翻译）、缓存、长句拆分、HTTP 连接复用"""
 
 import re
-import json
 import random
 import time
 import hashlib
@@ -520,32 +519,47 @@ def translate_ai_batch(texts, src='en', dest='zh-CN', api_key='', base_url='', m
 
 
 def _parse_batch_response(content, expected_count):
-    """解析 AI 批量翻译返回内容，支持多种格式"""
-    translated = []
-    lines = content.split('\n')
+    """解析 AI 批量翻译返回内容，支持多种格式。
 
-    # 尝试按行号格式解析: "1. text" 或 "1) text" 或 "1:text"
+    必须按「行号」映射到对应原文，不能按出现顺序：
+    模型可能加一句开场白（"以下是翻译："）、跳号或调换顺序，
+    按顺序追加会让整批译文错位一行 —— 第 1 条原文显示开场白，
+    最后一条原文干脆没有译文。
+    """
+    lines = content.split('\n')
+    by_number = {}      # 行号 → 译文
+    unnumbered = []     # 没有行号的纯文本行
+
     for line in lines:
         line = line.strip()
         if not line:
             continue
-        m = re.match(r'^\s*(\d+)[.)\]:\s-]\s*(.*)', line)
+        # 代码围栏 / 明显的说明性抬头直接跳过
+        if line.startswith('```') or line.startswith(('Translation:', '翻译结果', '译文')):
+            continue
+        m = re.match(r'^(\d+)\s*[.)\]:、]\s*(.*)$', line)
         if m:
-            translated.append(m.group(2).strip())
-        elif line and not line.startswith(('```', 'Translation', '翻译')):
-            # 无行号的纯文本行
-            translated.append(line)
+            num = int(m.group(1))
+            if 1 <= num <= expected_count:
+                by_number[num] = m.group(2).strip()
+        elif not re.match(r'^\s*(?:[-*>#]|=\s*\d)', line):
+            unnumbered.append(line)
 
-    # 如果按行号解析的数量不够，尝试把整个内容当作一个翻译块
-    if len(translated) < expected_count:
-        # 尝试用换行分割，每条占一行
-        raw_lines = [l.strip() for l in content.split('\n') if l.strip()]
-        if len(raw_lines) >= expected_count:
-            translated = raw_lines[:expected_count]
+    # 有行号就按行号映射；缺失的行号再由无编号行按顺序补位
+    translated = []
+    leftover = list(unnumbered)
+    for i in range(1, expected_count + 1):
+        if i in by_number:
+            translated.append(by_number[i])
+        elif leftover:
+            translated.append(leftover.pop(0))
+        else:
+            translated.append('')
 
-    # 确保数量匹配
-    while len(translated) < expected_count:
-        translated.append('')
+    # 一条行号都没解析出来时，退回「整段按行切分」
+    if not by_number and len(unnumbered) >= expected_count:
+        translated = unnumbered[:expected_count]
+
     return translated[:expected_count]
 
 
@@ -636,10 +650,15 @@ def _normalize_text(text):
     return t
 
 
-def _cache_key(text, src, dest, purpose=''):
-    """缓存键：AI 翻译要带上用途，避免页面/视觉小说/创意工坊复用错译文。"""
+def _cache_key(text, src, dest, purpose='', provider=''):
+    """缓存键：AI 翻译要带上用途，避免页面/视觉小说/创意工坊复用错译文。
+
+    provider 也要进键：不同引擎对同一句话的译文不同（DeepL 和百度
+    措辞不一样），切换引擎后必须重新翻，不能命中上一个引擎的旧译文。
+    """
     scope = f'{purpose}|' if purpose else ''
-    return f"{scope}{src}|{dest}|{_normalize_text(text)}"
+    eng = f'{provider}|' if provider else ''
+    return f"{scope}{eng}{src}|{dest}|{_normalize_text(text)}"
 
 
 def split_sentences(text, max_len=480):
@@ -695,7 +714,7 @@ def translate_one(text, src='en', dest='zh-CN', provider=None):
 
     provider_key = provider or config.get('translation_source', 'mymemory')
     purpose = active_purpose() if provider_key == 'ai' else ''
-    key = _cache_key(text, src, dest, purpose)
+    key = _cache_key(text, src, dest, purpose, provider=provider_key)
     if key in _translate_cache:
         return _translate_cache[key][0]
 

@@ -10,7 +10,6 @@
   2. 过滤 OCR 抖动（偶尔误识别的单帧噪声）
 """
 
-import time
 import numpy as np
 from collections import defaultdict
 

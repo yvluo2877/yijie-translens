@@ -125,16 +125,24 @@ def has_store():
     return _conn is not None or os.path.exists(_CACHE_DB)
 
 
-def _hash_text(text, purpose=None):
-    """用途参与哈希：AI 提示词按模式变化，缓存不能跨模式复用。"""
-    raw = f'{purpose}\x00{text}' if purpose else text
+def _hash_text(text, purpose=None, provider=None):
+    """用途参与哈希：AI 提示词按模式变化，缓存不能跨模式复用。
+
+    引擎也参与哈希：不同引擎对同一句话的译文不同（DeepL 和百度措辞不一样），
+    切换引擎后必须重新翻，不能命中上一个引擎留下的旧译文。
+    """
+    raw = text
+    if provider:
+        raw = f'{provider}\x00{raw}'
+    if purpose:
+        raw = f'{purpose}\x00{raw}'
     return hashlib.md5(raw.encode('utf-8')).hexdigest()
 
 
-def get(text, src_lang, dest_lang, purpose=None):
+def get(text, src_lang, dest_lang, purpose=None, provider=None):
     """查询缓存，命中返回译文，未命中返回 None"""
     conn = _get_conn()
-    h = _hash_text(text, purpose)
+    h = _hash_text(text, purpose, provider)
     with _lock:
         cur = conn.execute(
             'SELECT translated FROM cache WHERE text_hash=? AND src_lang=? AND dest_lang=?',
@@ -144,10 +152,11 @@ def get(text, src_lang, dest_lang, purpose=None):
     return row[0] if row else None
 
 
-def get_batch(texts, src_lang, dest_lang, purpose=None):
+def get_batch(texts, src_lang, dest_lang, purpose=None, provider=None):
     """批量查询缓存（优化版：IN 一次查询）
-    
-    purpose 用于隔离不同翻译用途的 AI 译文；为 None 时沿用旧缓存。
+
+    purpose 用于隔离不同翻译用途的 AI 译文；provider 用于隔离不同翻译引擎。
+    为 None 时沿用旧缓存。
     Returns:
         (cached_list, missed_indices) - 已缓存的译文列表 + 未命中的索引列表
     """
@@ -162,7 +171,7 @@ def get_batch(texts, src_lang, dest_lang, purpose=None):
     hash_to_indices = {}
     hash_list = []
     for i, text in enumerate(texts):
-        h = _hash_text(text, purpose)
+        h = _hash_text(text, purpose, provider)
         hash_list.append(h)
         if h not in hash_to_indices:
             hash_to_indices[h] = []
@@ -196,12 +205,12 @@ def get_batch(texts, src_lang, dest_lang, purpose=None):
     return cached, missed
 
 
-def put(text, translated, src_lang, dest_lang, purpose=None):
+def put(text, translated, src_lang, dest_lang, purpose=None, provider=None):
     """写入缓存"""
     if not translated or translated == text:
         return
     conn = _get_conn()
-    h = _hash_text(text, purpose)
+    h = _hash_text(text, purpose, provider)
     now = time.time()
     with _lock:
         try:
@@ -218,7 +227,7 @@ def put(text, translated, src_lang, dest_lang, purpose=None):
         _maybe_cleanup(conn)
 
 
-def put_batch(texts, translations, src_lang, dest_lang, purpose=None):
+def put_batch(texts, translations, src_lang, dest_lang, purpose=None, provider=None):
     """批量写入缓存（优化版：单次事务 + executemany）"""
     if not texts:
         return
@@ -227,7 +236,7 @@ def put_batch(texts, translations, src_lang, dest_lang, purpose=None):
     rows = []
     for text, translated in zip(texts, translations):
         if translated and translated != text:
-            h = _hash_text(text, purpose)
+            h = _hash_text(text, purpose, provider)
             rows.append((h, src_lang, dest_lang, text, translated, now,
                          purpose or ''))
 

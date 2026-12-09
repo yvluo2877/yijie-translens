@@ -212,14 +212,12 @@ def merge_nearby_rects(rects, gap=80):
             if used[i]:
                 continue
             x1, y1, w1, h1 = r1
-            x1r, y1r = x1 + w1, y1 + h1
             merged = r1
             for j in range(i + 1, len(rects)):
                 if used[j]:
                     continue
                 r2 = rects[j]
                 x2, y2, w2, h2 = r2
-                x2r, y2r = x2 + w2, y2 + h1
                 # x 方向间距 < gap 且 y 方向有重叠
                 x_gap = x2 - (merged[0] + merged[2])
                 y_overlap = not (merged[1] + merged[3] < y2 or y2 + h2 < merged[1])

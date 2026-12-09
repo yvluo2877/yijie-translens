@@ -134,7 +134,6 @@ _TRANSLATIONS = {
     # ===== 设置页导航 =====
     '常规': {'en': 'General'},
     '翻译源': {'en': 'Providers'},
-    '性能': {'en': 'Performance'},
     '界面': {'en': 'Interface'},
     '开发者': {'en': 'Developer'},
     '返回': {'en': 'Back'},
@@ -259,7 +258,6 @@ _TRANSLATIONS = {
 
     # ===== 设置页 - 补充 =====
     '← 返回': {'en': '← Back'},
-    '初始化': {'en': 'Initialize'},
     '翻译引擎': {'en': 'Translation Engine'},
     'API 密钥': {'en': 'API Key'},
     '地址': {'en': 'URL'},
@@ -475,9 +473,6 @@ _TRANSLATIONS = {
         'en': 'This will clear all settings and translation cache.\n\nConfirm:\n• All API keys will be deleted\n• All custom parameters restored to defaults\n• Translation cache database will be cleared\n\nThis cannot be undone. Continue?'
     },
     '已恢复出厂设置': {'en': 'Factory Reset Complete'},
-    '所有设置已恢复为默认值。': {
-        'en': 'All settings have been restored to defaults.'
-    },
     '调试信息': {'en': 'Debug Info'},
 
     # ===== 翻译用途 / 创意工坊 =====
@@ -549,7 +544,6 @@ _TRANSLATIONS = {
     '基于 {n} 段页面文字分析': {'en': 'Based on {n} text blocks from the page'},
     '复制全文': {'en': 'Copy all'},
     '已复制': {'en': 'Copied'},
-    '关闭': {'en': 'Close'},
     '这是什么': {'en': 'What it is'},
     '类型与依赖': {'en': 'Type & dependencies'},
     '安全性': {'en': 'Safety'},
@@ -571,7 +565,6 @@ _TRANSLATIONS = {
         'en': 'No setup needed; limited daily quota and stiff on long sentences — good for a first try.'
     },
     'AI / DeepL / 百度 / 有道': {'en': 'AI / DeepL / Baidu / Youdao'},
-    '推荐': {'en': 'Recommended'},
     '需要填 Key；视觉小说建议用 AI，能理解上下文、翻得自然。': {
         'en': 'Requires a key; for visual novels AI is recommended — it understands context and reads naturally.'
     },
