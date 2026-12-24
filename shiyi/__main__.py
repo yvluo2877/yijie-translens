@@ -53,7 +53,22 @@ def open_manual_once():
 
 
 def main():
+    from shiyi.win_desktop import (acquire_single_instance, ensure_start_menu_shortcut,
+                                   install_activate_handler, notify_existing_instance,
+                                   release_single_instance, set_app_user_model_id)
+
+    # 连点两次快捷方式：已有主实例就把它唤回前台并立刻退出，不再叠一扇窗口。
+    if not acquire_single_instance():
+        notify_existing_instance()
+        return 0
+    # 必须在 QApplication / 窗口创建前设置：任务栏才把本程序当成独立应用，
+    # 而不是并入「Python / IDLE」的按钮里。
+    set_app_user_model_id()
+    # 开始菜单快捷方式决定任务栏按钮的显示名（译界）与图标；首次运行创建。
+    ensure_start_menu_shortcut()
+
     from PySide6.QtWidgets import QApplication
+    from shiyi.config import config
     from shiyi.logo import load_logo_icon
     from shiyi.ui import theme
     from shiyi.ui.settings_window import SettingsWindow
@@ -69,16 +84,22 @@ def main():
     # 想重走语言 / 引擎 / 预设引导，用「设置 → 初始化」手动打开向导。
 
     window = SettingsWindow()
+    install_activate_handler(window.restore_from_tray)
+    window._center_on_screen()
     window.show()
 
     from PySide6.QtCore import QTimer
     # 首次运行弹一次说明书；延后一点，别和主窗口抢焦点
     QTimer.singleShot(1200, open_manual_once)
-    if '--setup-ai' in sys.argv[1:]:
+    # 已配置 AI Key 时不再每次启动都强制打开配置页；未配置时才走快速设置。
+    ai_key_ready = bool(str((config.get('ai') or {}).get('api_key') or '').strip())
+    if '--setup-ai' in sys.argv[1:] and not ai_key_ready:
         QTimer.singleShot(400, window.open_ai_setup)
     exit_code = app.exec()
     # 保存窗口状态（如有需要）
     if exit_code == RESTART_EXIT_CODE:
+        # 先释放单实例互斥量，否则拉起的“新实例”会误判已有实例在运行而直接退出
+        release_single_instance()
         # 用子进程重启，传递相同参数
         # 打包成 exe 后不能再用 `-m shiyi`，直接重跑自身即可
         if getattr(sys, 'frozen', False):

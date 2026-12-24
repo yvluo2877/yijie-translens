@@ -17,8 +17,6 @@ import time
 import hashlib
 from dataclasses import dataclass, field
 
-import requests
-
 from shiyi.api_stats import record as _record_api_call, record_tokens as _record_tokens
 
 # ============================================================
@@ -394,6 +392,7 @@ def assess_risk_ai(texts, api_key='', base_url='', model=''):
     }
 
     try:
+        import requests
         _record_api_call()
         resp = requests.post(url, json=payload, headers=headers, timeout=20)
         data = resp.json()

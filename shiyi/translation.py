@@ -563,31 +563,20 @@ def _parse_batch_response(content, expected_count):
     return translated[:expected_count]
 
 
+from shiyi.provider_meta import PROVIDER_META
+
+# 元数据在 provider_meta（设置页可轻量读取），这里只补上实际翻译函数。
+_PROVIDER_FUNCS = {
+    'ai': translate_ai,
+    'baidu': translate_baidu,
+    'youdao': translate_youdao,
+    'deepl': translate_deepl,
+    'mymemory': translate_mymemory,
+    'google_free': translate_google_free,
+}
 PROVIDERS = {
-    'ai': {
-        'name': 'AI 翻译', 'func': translate_ai, 'needs_key': True,
-        'desc': '翻译质量最佳，支持上下文理解。需配置 API Key / 模型 / 地址',
-    },
-    'baidu': {
-        'name': '百度翻译', 'func': translate_baidu, 'needs_key': True,
-        'desc': '国内速度快，需注册 AppID/密钥，免费额度 1万字符/月',
-    },
-    'youdao': {
-        'name': '有道翻译', 'func': translate_youdao, 'needs_key': True,
-        'desc': '国内稳定，免费额度 48万字符/月，需注册 AppID/密钥',
-    },
-    'deepl': {
-        'name': 'DeepL', 'func': translate_deepl, 'needs_key': True,
-        'desc': '翻译质量最高，适合长文/文学，需注册 API Key，免费 50万字符/月',
-    },
-    'mymemory': {
-        'name': 'MyMemory 免费', 'func': translate_mymemory, 'needs_key': False,
-        'desc': '无需配置即用，速度一般，适合快速体验（每日有额度限制）',
-    },
-    'google_free': {
-        'name': 'Google 免费（需代理）', 'func': translate_google_free, 'needs_key': False,
-        'desc': '翻译质量好，但国内不可用，需自备代理。仅在能访问 Google 时选择',
-    },
+    key: {**info, 'func': _PROVIDER_FUNCS[key]}
+    for key, info in PROVIDER_META.items()
 }
 
 

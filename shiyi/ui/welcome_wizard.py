@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 
 from shiyi.config import config, save_config, PRESETS, PROJECT_ROOT
 from shiyi.i18n import tr, set_language, get_language, SUPPORTED_LANGS
-from shiyi.translation import PROVIDERS
+from shiyi.provider_meta import PROVIDER_META as PROVIDERS
 from shiyi.logo import load_logo_icon_tight
 from shiyi.ui import theme as T
 

@@ -3,7 +3,7 @@
 import sys
 
 from PySide6.QtCore import Qt, QTimer, Signal, QPoint
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import (
     QWidget, QLabel, QVBoxLayout, QHBoxLayout, QGridLayout, QFrame,
     QScrollArea, QSizePolicy, QPushButton, QToolTip
@@ -17,7 +17,7 @@ from shiyi.config import config, save_config, active_purpose
 from shiyi.i18n import tr
 from shiyi.ui import theme as T
 from shiyi.ui.collapse import CollapseHandle, STRIP_W
-from shiyi.ui.widgets import HudPanel
+from shiyi.ui.widgets import HudPanel, Spinner
 
 
 class ClearChip(QWidget):
@@ -116,7 +116,7 @@ class TranslationPage(QWidget):
         self._spin_frames = ['◐', '◓', '◑', '◒']
         self._spin_index = 0
         self._spin_timer = QTimer(self)
-        self._spin_timer.setInterval(140)
+        self._spin_timer.setInterval(16)
         self._spin_timer.timeout.connect(self._on_spin)
         self._build()
         # 防截屏按钮：独立顶层窗口，鼠标穿透模式下仍可点击
@@ -236,11 +236,20 @@ class TranslationPage(QWidget):
         self.count_lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         head.addWidget(title)
         head.addStretch(1)
+        loading_box = QHBoxLayout()
+        loading_box.setContentsMargins(0, 0, 0, 0)
+        loading_box.setSpacing(5)
+        self._loading_spin = Spinner(
+            self, diameter=14, line_width=2.0,
+            color=T.HUD_ACCENT, track_color=QColor(56, 214, 255, 40))
+        self._loading_spin.hide()
+        loading_box.addWidget(self._loading_spin)
         self.loading_lbl = QLabel('')
         self.loading_lbl.setFont(T.font(9, bold=True))
-        self.loading_lbl.setStyleSheet(T.text(T.HUD_WARN))
+        self.loading_lbl.setStyleSheet(T.text(T.HUD_ACCENT))
         self.loading_lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        head.addWidget(self.loading_lbl)
+        loading_box.addWidget(self.loading_lbl)
+        head.addLayout(loading_box)
         head.addWidget(self.count_lbl)
         lay.addLayout(head)
 
@@ -453,35 +462,55 @@ class TranslationPage(QWidget):
         self._fit_scroll_content()
 
     def _build_overlay(self):
-        """加载遮罩：深色底 + 大号转圈，确保不会被游戏画面吞掉。"""
+        """加载遮罩：深空蓝玻璃底 + 柔光旋转环，压在游戏画面上依然清晰。"""
         self.overlay = QFrame()
         self.overlay.setObjectName('loadingOverlay')
         self.overlay.setStyleSheet(f'''
             QFrame#loadingOverlay {{
-                background: {T.HUD_BG};
+                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                    stop:0 rgba(11, 28, 54, 240),
+                    stop:1 rgba(6, 17, 34, 246));
                 border: 1px solid {T.HUD_LINE};
-                border-radius: {T.R_MD}px;
+                border-radius: {T.R_LG}px;
+            }}
+            QFrame#spinnerHalo {{
+                background: rgba(56, 214, 255, 16);
+                border: 1px solid rgba(56, 214, 255, 70);
+                border-radius: 42px;
             }}
         ''')
         # 遮罩不拦截鼠标，加载中也能滚动正文
         self.overlay.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         v = QVBoxLayout(self.overlay)
-        v.setContentsMargins(12, 12, 12, 12)
+        v.setContentsMargins(16, 20, 16, 20)
+        v.setSpacing(0)
         v.addStretch(1)
-        self.overlay_spin = QLabel('◐')
-        self.overlay_spin.setFont(T.font(34, bold=True))
-        self.overlay_spin.setStyleSheet(T.text(T.HUD_ACCENT))
-        self.overlay_spin.setAlignment(Qt.AlignCenter)
-        v.addWidget(self.overlay_spin)
+
+        halo = QFrame()
+        halo.setObjectName('spinnerHalo')
+        halo.setFixedSize(84, 84)
+        halo_lay = QVBoxLayout(halo)
+        halo_lay.setContentsMargins(0, 0, 0, 0)
+        self._overlay_spinner = Spinner(
+            halo, diameter=50, line_width=4.0,
+            color=T.HUD_ACCENT, track_color=QColor(120, 190, 255, 42))
+        halo_lay.addWidget(self._overlay_spinner, 0, Qt.AlignCenter)
+        v.addWidget(halo, 0, Qt.AlignHCenter)
+
+        # 旧自检读取 overlay_spin 的字符状态；实际画面由自绘旋转环呈现
+        self.overlay_spin = QLabel('◐', self.overlay)
+        self.overlay_spin.hide()
+        v.addSpacing(16)
         self.overlay_text = QLabel('正在识别并翻译…')
         self.overlay_text.setFont(T.font(12, bold=True))
-        self.overlay_text.setStyleSheet(T.text(T.WHITE))
+        self.overlay_text.setStyleSheet(T.text(T.HUD_TEXT))
         self.overlay_text.setAlignment(Qt.AlignCenter)
         v.addWidget(self.overlay_text)
         self.overlay_sub = QLabel('')
         self.overlay_sub.setFont(T.font(9, mono=True))
         self.overlay_sub.setStyleSheet(T.text(T.HUD_MUTED))
         self.overlay_sub.setAlignment(Qt.AlignCenter)
+        v.addSpacing(6)
         v.addWidget(self.overlay_sub)
         v.addStretch(1)
         self.overlay.hide()
@@ -514,17 +543,20 @@ class TranslationPage(QWidget):
         if not self._loading:
             return
         self._spin_index = (self._spin_index + 1) % len(self._spin_frames)
-        frame = self._spin_frames[self._spin_index]
-        self.loading_lbl.setText('%s 翻译中' % frame)
-        self.overlay_spin.setText(frame)
+        self.overlay_spin.setText(self._spin_frames[self._spin_index])
+        self._overlay_spinner.advance(6)
+        self._loading_spin.advance(8)
 
     def set_loading(self, loading, message=''):
-        """翻译进行中显示遮罩转圈，完成/出错时清除。"""
+        """翻译进行中显示遮罩旋转环，完成/出错时清除。"""
         self._loading = bool(loading)
         if self._loading:
             self._spin_index = 0
-            self.loading_lbl.setText('%s 翻译中' % self._spin_frames[0])
+            self.loading_lbl.setText('翻译中')
             self.overlay_spin.setText(self._spin_frames[0])
+            self._overlay_spinner.set_angle(0)
+            self._loading_spin.set_angle(0)
+            self._loading_spin.show()
             if message:
                 self.overlay_text.setText(message)
             self.overlay_sub.setText('已识别 %d 段' % len(self._items) if self._items else '')
@@ -534,6 +566,7 @@ class TranslationPage(QWidget):
         else:
             self._spin_timer.stop()
             self.loading_lbl.setText('')
+            self._loading_spin.hide()
             self.overlay.hide()
         self._sync_tab()
 

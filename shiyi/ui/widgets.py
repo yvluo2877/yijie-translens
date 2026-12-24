@@ -3,8 +3,10 @@
 所有组件都只依赖 `theme.py` 的令牌，改主题只需改一处。
 """
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import (
+    QBrush, QColor, QConicalGradient, QPainter, QPainterPath, QPen,
+)
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QWidget
 
 from shiyi.ui import theme as T
@@ -180,6 +182,67 @@ class HudPanel(QFrame):
         p.setRenderHint(QPainter.Antialiasing, True)
         T.draw_corner_ticks(p, self.rect(), QColor(56, 214, 255, 190),
                             length=12, inset=5, width=1.5)
+        p.end()
+
+
+class Spinner(QWidget):
+    """平滑旋转的加载环（纯 QPainter 自绘，不依赖字符帧字体）。
+
+    底轨 + 渐隐的圆弧，由外部定时器调用 ``advance()`` 推进角度。
+    与字符帧动画相比，在 150% / 200% DPI 下也保持圆润一致，不会出现
+    字体缺字、字号跳变或半格字形发虚的问题。
+    """
+
+    def __init__(self, parent=None, diameter=28, line_width=3.0,
+                 color=None, track_color=None, span=250.0):
+        super().__init__(parent)
+        self._size = int(diameter)
+        self._line_width = float(line_width)
+        self._color = QColor(color or T.HUD_ACCENT)
+        self._track_color = QColor(track_color or QColor(120, 190, 255, 45))
+        self._span = float(span)
+        self._angle = 0.0
+        self.setFixedSize(self._size, self._size)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WA_NoSystemBackground, True)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.setAccessibleName('正在加载')
+
+    def angle(self):
+        return self._angle
+
+    def set_angle(self, angle):
+        self._angle = float(angle) % 360.0
+        self.update()
+
+    def advance(self, degrees=15.0):
+        """顺时针推进一点角度（角度增大 = Qt 逆时针坐标系里的顺时针）。"""
+        self.set_angle(self._angle + degrees)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        half = self._line_width / 2.0
+        rect = QRectF(self.rect()).adjusted(half, half, -half, -half)
+        center = rect.center()
+
+        # 底轨：很淡的一圈，给旋转弧一个轨道参照
+        p.setPen(QPen(self._track_color, self._line_width,
+                      Qt.SolidLine, Qt.RoundCap))
+        p.setBrush(Qt.NoBrush)
+        p.drawEllipse(rect)
+
+        # 旋转弧：从尾部透明渐变到头部高亮，头部圆头收尾
+        start = 90.0 - self._angle
+        grad = QConicalGradient(center, start - self._span)
+        c = self._color
+        grad.setColorAt(0.0, QColor(c.red(), c.green(), c.blue(), 0))
+        grad.setColorAt(0.40, QColor(c.red(), c.green(), c.blue(), 135))
+        grad.setColorAt(0.70, c)
+        grad.setColorAt(1.0, c)
+        p.setPen(QPen(QBrush(grad), self._line_width,
+                      Qt.SolidLine, Qt.RoundCap))
+        p.drawArc(rect, int(round(start * 16)), int(round(-self._span * 16)))
         p.end()
 
 

@@ -1,6 +1,7 @@
 """设置窗口 - 主页三模式 + 左导航设置面板"""
 
 import os
+from functools import lru_cache
 
 from PySide6.QtCore import Qt, QTimer, QSize, QRect, QEvent, QPropertyAnimation, QEasingCurve, Signal
 from PySide6.QtGui import (QFont, QColor, QPainter, QPen, QBrush, QPixmap, QIcon,
@@ -20,34 +21,62 @@ from shiyi.cache_policy import CacheJanitor, flush_on_exit
 from shiyi.cache_policy import flush as flush_session_cache
 from shiyi.cache_policy import is_ephemeral
 from shiyi.i18n import tr
-from shiyi.translation import PROVIDERS, translate_one, translate_pool
-from shiyi.capture import (
-    enum_visible_windows, capture_fullscreen, capture_region,
-    get_window_rect, frame_hash, frame_hash_distance, find_steam_window
-)
 from shiyi.logo import load_logo_icon, load_logo_icon_tight
 from shiyi.ui import theme as T
+from shiyi.win_desktop import bring_widget_to_front
 from shiyi.ui.widgets import (
     Badge, BodyLabel, Card, Hairline, HudFrame, KeyCap, MonoLabel, MutedLabel,
     SectionTitle, StatusDot, TitleLabel, ValuePill, VLine,
 )
 
-# 黄金级引擎可用性检测（仅用于设置页显示状态）
-try:
-    from shiyi.dxgi_capture import is_available as _dxgi_is_available
-    _DXGI_AVAILABLE = _dxgi_is_available()
-except ImportError:
-    _DXGI_AVAILABLE = False
-try:
-    from shiyi.translate_cache import get_batch as _cache_get_batch  # noqa: F401
-    _CACHE_AVAILABLE = True
-except ImportError:
-    _CACHE_AVAILABLE = False
-try:
-    from shiyi.ocr_advanced import multi_scale_ocr  # noqa: F401
-    _ADV_OCR_AVAILABLE = True
-except ImportError:
-    _ADV_OCR_AVAILABLE = False
+
+# 重型模块延迟到真正需要时再加载，避免拖慢主窗口出现。
+@lru_cache(maxsize=1)
+def _providers():
+    # 只取元数据（名称 / 说明 / 是否需要密钥）；真正的翻译模块
+    # （requests、线程池）等开始翻译时再导入。
+    from shiyi.provider_meta import PROVIDER_META
+    return PROVIDER_META
+
+
+@lru_cache(maxsize=1)
+def _dxgi_available():
+    try:
+        from shiyi.dxgi_capture import is_available
+        return bool(is_available())
+    except ImportError:
+        return False
+
+
+@lru_cache(maxsize=1)
+def _cache_available():
+    try:
+        from shiyi.translate_cache import get_batch  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+@lru_cache(maxsize=1)
+def _adv_ocr_available():
+    try:
+        from shiyi.ocr_advanced import multi_scale_ocr  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def _shutdown_translate_pool():
+    # 只有本次运行真的加载过翻译模块（requests / 线程池）才需要收尾；
+    # 没开始过翻译时不要为了关线程池把重型模块现场导入一遍。
+    import sys as _sys
+    mod = _sys.modules.get('shiyi.translation')
+    if mod is None:
+        return
+    try:
+        mod.translate_pool.shutdown(wait=False)
+    except Exception:
+        pass
 
 
 # ============================================================
@@ -214,7 +243,7 @@ class WindowPickerDialog(QDialog):
             self.deleteLater()
 
 
-from shiyi.worker import TranslationWorker, reset_dedup_state, prepare_single_capture
+# 翻译线程在首次启动翻译时再导入，避免启动时加载 OCR / ONNX Runtime。
 from shiyi.ui.overlay import TranslationOverlay
 from shiyi.ui.reading_page import TranslationPage
 from shiyi.ui.floating_ball import FloatingBall
@@ -893,6 +922,11 @@ class SettingsPanel(QFrame):
         """
         self._fit_generation = getattr(self, '_fit_generation', 0) + 1
         generation = self._fit_generation
+        # 面板还没显示时不做整页布局激活：启动阶段面板是隐藏的，
+        # 此时对整棵控件树反复 activate() 要花几百毫秒却没人看得到。
+        # 记下代号，等第一次 showEvent 再统一对齐高度。
+        if not self.isVisible():
+            return
         self._do_fit()
         QTimer.singleShot(0, lambda: self._do_fit_deferred(generation))
 
@@ -1081,13 +1115,13 @@ class SettingsPanel(QFrame):
         # 引擎图标行
         row = QHBoxLayout()
         row.setSpacing(10)
-        for key in PROVIDERS:
+        for key in _providers():
             btn = QPushButton()
             btn.setIcon(_load_provider_icon(key, 40))
             btn.setIconSize(QSize(40, 40))
             btn.setFixedSize(52, 52)
             btn.setCursor(Qt.PointingHandCursor)
-            btn.setToolTip(PROVIDERS[key]['name'])
+            btn.setToolTip(_providers()[key]['name'])
             btn.setProperty('provider_key', key)
             btn.setStyleSheet(self._provider_btn_qss(False))
             btn.clicked.connect(lambda checked, k=key: self._on_provider_clicked(k))
@@ -1163,8 +1197,8 @@ class SettingsPanel(QFrame):
     def _refresh_provider_ui(self, key):
         for k, btn in self._provider_btns.items():
             btn.setStyleSheet(self._provider_btn_qss(k == key))
-        name = tr(PROVIDERS.get(key, {}).get('name', key))
-        desc = tr(PROVIDERS.get(key, {}).get('desc', ''))
+        name = tr(_providers().get(key, {}).get('name', key))
+        desc = tr(_providers().get(key, {}).get('desc', ''))
         if hasattr(self, 'provider_name_label'):
             self.provider_name_label.setText(f'{name}  —  {desc}')
 
@@ -1182,7 +1216,7 @@ class SettingsPanel(QFrame):
                     if s.widget():
                         s.widget().deleteLater()
 
-        needs_key = PROVIDERS.get(provider_key, {}).get('needs_key', False)
+        needs_key = _providers().get(provider_key, {}).get('needs_key', False)
         if not needs_key:
             tip = QLabel(tr('✓ 此翻译源无需配置 API Key，可直接使用'))
             tip.setStyleSheet(T.text(T.OK, size=9))
@@ -1308,6 +1342,7 @@ class SettingsPanel(QFrame):
             self.api_layout.addLayout(preset_row)
 
     def _test_translation(self):
+        from shiyi.translation import translate_one
         text = 'Hello, world!'
         result = translate_one(text, 'en', 'zh-CN', self.current_provider)
         _show_message_box(self, QMessageBox.Information, tr('测试结果'),
@@ -1330,6 +1365,9 @@ class SettingsPanel(QFrame):
     # ============== 性能页 ==============
 
     def _build_perf_tab(self):
+        dxgi_available = _dxgi_available()
+        cache_available = _cache_available()
+        adv_ocr_available = _adv_ocr_available()
         c = self.content_container
 
         # ========== 开关项 ==========
@@ -1382,9 +1420,9 @@ class SettingsPanel(QFrame):
         gold_title_row.addStretch()
         # 引擎可用性状态徽标
         for txt, ok in (
-            ('DXGI: ' + (tr('可用') if _DXGI_AVAILABLE else tr('未安装')), _DXGI_AVAILABLE),
-            (tr('缓存可用') if _CACHE_AVAILABLE else tr('缓存缺失'), _CACHE_AVAILABLE),
-            (tr('多尺度可用') if _ADV_OCR_AVAILABLE else tr('多尺度缺失'), _ADV_OCR_AVAILABLE),
+            ('DXGI: ' + (tr('可用') if dxgi_available else tr('未安装')), dxgi_available),
+            (tr('缓存可用') if cache_available else tr('缓存缺失'), cache_available),
+            (tr('多尺度可用') if adv_ocr_available else tr('多尺度缺失'), adv_ocr_available),
         ):
             gold_title_row.addWidget(
                 Badge(txt, T.OK if ok else T.DANGER_DEEP))
@@ -1412,7 +1450,7 @@ class SettingsPanel(QFrame):
             rb = QRadioButton(name)
             rb.setFont(QFont('Microsoft YaHei', 9))
             # DXGI 不可用时禁用对应选项
-            if key == 'dxgi' and not _DXGI_AVAILABLE:
+            if key == 'dxgi' and not dxgi_available:
                 rb.setEnabled(False)
                 rb.setToolTip(tr('未安装 dxcam，无法使用 DXGI 引擎'))
             else:
@@ -1426,13 +1464,13 @@ class SettingsPanel(QFrame):
         # 黄金级引擎开关项（内联卡片）
         gold_items = [
             ('翻译结果缓存', 'SQLite 持久化缓存译文：视觉小说长期复用；页面翻译 / 创意工坊 3 分钟过期，点「清空」或退出时立即清理',
-                'enable_cache', True, _CACHE_AVAILABLE),
+                'enable_cache', True, cache_available),
             ('增量 OCR（脏矩形）', '仅识别屏幕变化区域，全屏翻译速度提升显著',
-                'enable_incremental_ocr', True, _DXGI_AVAILABLE),
+                'enable_incremental_ocr', True, dxgi_available),
             ('多尺度识别', '低分辨率快速检测 + 小字体区域高清重识别',
-                'enable_multi_scale', True, _ADV_OCR_AVAILABLE),
+                'enable_multi_scale', True, adv_ocr_available),
             ('时空滤波', '连续多帧确认文本稳定性，过滤 OCR 单帧抖动',
-                'enable_temporal_filter', True, _ADV_OCR_AVAILABLE),
+                'enable_temporal_filter', True, adv_ocr_available),
         ]
         for title, desc, key, default, dep_ok in gold_items:
             row = QHBoxLayout()
@@ -2059,7 +2097,8 @@ class SettingsWindow(QWidget):
         # 视觉小说明不参与（见 shiyi/cache_policy.py）
         self._cache_janitor = CacheJanitor(self)
         self._cache_janitor.start()
-        QTimer.singleShot(100, self._preload_ocr)
+        # 主窗口先出来，OCR 模型稍后在后台预热，避免启动时抢 CPU。
+        QTimer.singleShot(1500, self._preload_ocr)
 
     def paintEvent(self, event):
         """自定义 paintEvent：彻底清除背景，避免 Windows 下透明窗口出现残影。
@@ -2078,6 +2117,8 @@ class SettingsWindow(QWidget):
         p.end()
 
     def _preload_ocr(self):
+        if not config.get('ocr_warmup', True):
+            return
         try:
             import threading
             def _warmup():
@@ -2085,9 +2126,8 @@ class SettingsWindow(QWidget):
                     import numpy as np
                     from shiyi.worker import _get_ocr, _ocr_kwargs
                     ocr = _get_ocr()
-                    dummy = np.zeros((640, 1152, 3), dtype=np.uint8)
-                    np.random.seed(42)
-                    dummy = np.random.randint(0, 200, (640, 1152, 3), dtype=np.uint8)
+                    # 只用小尺寸纯黑图初始化推理链路，避免启动时生成大块随机数组。
+                    dummy = np.zeros((480, 640, 3), dtype=np.uint8)
                     ocr(dummy, **_ocr_kwargs())
                 except Exception as e:
                     print(f'[预热] OCR 预热完成: {e}')
@@ -2501,6 +2541,7 @@ class SettingsWindow(QWidget):
         if old_purpose != new_purpose and is_ephemeral(old_purpose):
             flush_session_cache((old_purpose,))
         if checked:
+            from shiyi.capture import find_steam_window
             found = find_steam_window()
             if found:
                 self.target_hwnd = found[0]
@@ -2631,6 +2672,7 @@ class SettingsWindow(QWidget):
         self.status_label.setText(tr('已选区域: {w}×{h}  点击「开始翻译」', w=w, h=h))
 
     def pick_window(self):
+        from shiyi.capture import enum_visible_windows
         windows = enum_visible_windows()
         if not windows:
             _show_message_box(self, QMessageBox.Information, tr('提示'), tr('未找到可用窗口'))
@@ -2648,6 +2690,7 @@ class SettingsWindow(QWidget):
 
     def pick_steam_window(self):
         """自动查找并绑定 Steam 窗口（创意工坊/商店页面）"""
+        from shiyi.capture import find_steam_window
         found = find_steam_window()
         if not found:
             _show_message_box(
@@ -2914,7 +2957,9 @@ class SettingsWindow(QWidget):
         if self.worker and self.worker.isRunning():
             self.worker.abort()
         # 重置去重状态，避免下次启动时误判为"内容无变化"
-        reset_dedup_state()
+        if self.worker is not None:
+            from shiyi.worker import reset_dedup_state
+            reset_dedup_state()
         self.floating_ball.set_busy(False)
         self.reading_page.set_loading(False)
         self.floating_ball.hide_ball()
@@ -2932,6 +2977,7 @@ class SettingsWindow(QWidget):
         self._set_workshop_option_visible(self._current_purpose() == 'workshop')
 
     def dispatch_worker(self, single_shot=None):
+        from shiyi.worker import TranslationWorker
         if self.worker and self.worker.isRunning():
             return
         provider = self.settings_panel.current_provider
@@ -2971,6 +3017,7 @@ class SettingsWindow(QWidget):
         if geo is None and self.mode == 'window' and self.target_hwnd:
             # 规则报告会先于第一次覆盖层几何发出，窗口模式下用目标窗口兜底定位
             try:
+                from shiyi.capture import get_window_rect
                 geo = get_window_rect(self.target_hwnd)
             except Exception:
                 geo = None
@@ -3046,6 +3093,9 @@ class SettingsWindow(QWidget):
         if self.worker and self.worker.isRunning():
             return
 
+        from shiyi.capture import get_window_rect
+        from shiyi.worker import prepare_single_capture
+
         # 校验当前目标区域；worker 内部会自己抓这一帧，这里不再额外截图。
         try:
             if self.mode == 'window' and self.target_hwnd:
@@ -3082,6 +3132,10 @@ class SettingsWindow(QWidget):
             return
         if self.worker and self.worker.isRunning():
             return
+        from shiyi.capture import (
+            get_window_rect, capture_region, capture_fullscreen,
+            frame_hash, frame_hash_distance,
+        )
         try:
             if self.mode == 'window' and self.target_hwnd:
                 x, y, w, h = get_window_rect(self.target_hwnd)
@@ -3232,10 +3286,7 @@ class SettingsWindow(QWidget):
             except Exception:
                 pass
 
-        try:
-            translate_pool.shutdown(wait=False)
-        except Exception:
-            pass
+        _shutdown_translate_pool()
 
         QApplication.quit()
 
@@ -3243,10 +3294,79 @@ class SettingsWindow(QWidget):
         if getattr(self, '_hard_quit_fallback', True):
             QTimer.singleShot(2000, lambda: os._exit(0))
 
+    def _available_screen_rects(self):
+        """当前所有屏幕的可用区域（已排除任务栏；Qt 逻辑坐标，兼容多屏/DPI）。"""
+        rects = []
+        try:
+            screens = QGuiApplication.screens()
+        except Exception:
+            screens = []
+        for screen in screens:
+            try:
+                rect = screen.availableGeometry()
+                if rect.width() > 0 and rect.height() > 0:
+                    rects.append(rect)
+            except Exception:
+                pass
+        return rects
+
+    def _center_on_screen(self):
+        """首次显示时把主窗口居中到主屏可用区域，避免 Windows 默认位置落到屏外/压住任务栏。"""
+        rects = self._available_screen_rects()
+        if not rects:
+            return
+        # 隐藏状态下 QWidget 还是默认 640x480，先按布局收敛到实际尺寸再居中，
+        # 否则 show() 后宽度缩到 560 会让窗口偏右。
+        if not self.isVisible():
+            self.adjustSize()
+        avail = None
+        primary = QGuiApplication.primaryScreen()
+        if primary is not None:
+            try:
+                avail = primary.availableGeometry()
+            except Exception:
+                avail = None
+        if avail is None or avail.width() <= 0 or avail.height() <= 0:
+            avail = rects[0]
+        w = min(self.width(), avail.width())
+        h = min(self.height(), avail.height())
+        if (w, h) != (self.width(), self.height()):
+            self.resize(w, h)
+        self.move(avail.x() + (avail.width() - w) // 2,
+                  avail.y() + (avail.height() - h) // 2)
+
+    def _ensure_on_screen(self):
+        """窗口完全落在某块屏幕可用区域时保持用户拖动的位置；否则夹回屏幕内。"""
+        rects = self._available_screen_rects()
+        if not rects:
+            return
+        geo = self.frameGeometry()
+        best = None
+        best_area = -1
+        for avail in rects:
+            if avail.contains(geo):
+                return
+            inter = avail.intersected(geo)
+            area = inter.width() * inter.height() if not inter.isEmpty() else 0
+            if area > best_area:
+                best_area = area
+                best = avail
+        avail = best or rects[0]
+        w = min(self.width(), avail.width())
+        h = min(self.height(), avail.height())
+        if (w, h) != (self.width(), self.height()):
+            self.resize(w, h)
+        max_x = max(avail.left(), avail.right() - w + 1)
+        max_y = max(avail.top(), avail.bottom() - h + 1)
+        x = min(max(self.x(), avail.left()), max_x)
+        y = min(max(self.y(), avail.top()), max_y)
+        self.move(x, y)
+
     def restore_from_tray(self, reason=None):
+        # 托盘点击 / 悬浮球 / 二次启动唤起都走这里：先恢复普通态并校正位置，再置前
         self.showNormal()
-        self.activateWindow()
-        self.raise_()
+        self._ensure_on_screen()
+        bring_widget_to_front(self)
 
     def closeEvent(self, event):
         self.stop_translation()
@@ -3262,5 +3382,5 @@ class SettingsWindow(QWidget):
         self.overlay.close()
         self.reading_page.close()
         self.floating_ball.close()
-        translate_pool.shutdown(wait=False)
+        _shutdown_translate_pool()
         event.accept()

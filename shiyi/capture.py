@@ -6,8 +6,6 @@ import sys
 import threading
 import weakref
 from ctypes import wintypes
-import numpy as np
-from mss import mss
 
 from shiyi.config import config, save_config
 
@@ -20,6 +18,7 @@ _tls = threading.local()
 
 def _get_mss():
     if not hasattr(_tls, 'mss'):
+        from mss import mss
         _tls.mss = mss()
     return _tls.mss
 
@@ -110,6 +109,7 @@ def find_steam_window():
 
 
 def capture_fullscreen():
+    import numpy as np
     sct = _get_mss()
     monitor = sct.monitors[1]
     shot = sct.grab(monitor)
@@ -120,6 +120,7 @@ def capture_fullscreen():
 
 
 def capture_region(x, y, w, h):
+    import numpy as np
     sct = _get_mss()
     region = {'left': x, 'top': y, 'width': w, 'height': h}
     shot = sct.grab(region)
@@ -174,9 +175,10 @@ gdi32.GetDIBits.argtypes = [wintypes.HDC, wintypes.HBITMAP, wintypes.UINT,
 def capture_window(hwnd, client_only=False):
     """用 PrintWindow 直接抓取窗口内容（被遮挡也能抓）
 
-    返回 RGB ndarray，失败返回 None。Steam 的 CEF 页面需要
+    返回 RGB ndarray，失败则返回 None。Steam 的 CEF 页面需要
     PW_RENDERFULLCONTENT，否则可能得到黑图。
     """
+    import numpy as np
     rect = wintypes.RECT()
     if client_only:
         ok = user32.GetClientRect(hwnd, ctypes.byref(rect))
@@ -253,6 +255,7 @@ def is_window_minimized(hwnd):
 
 def frame_hash(img):
     """降采样灰度图，用于帧间比较"""
+    import numpy as np
     h, w = img.shape[:2]
     sh, sw = max(1, h // 64), max(1, w // 64)
     small = img[::sh, ::sw, :3].mean(axis=2)
@@ -261,6 +264,7 @@ def frame_hash(img):
 
 def frame_hash_distance(h1, h2):
     """计算两帧的平均像素差异（MAD），返回差异值"""
+    import numpy as np
     if h1.shape != h2.shape:
         return 9999
     return int(np.abs(h1.astype(np.int16) - h2.astype(np.int16)).mean())

@@ -1,6 +1,7 @@
 """Logo 加载与生成"""
 
 import os
+from functools import lru_cache
 
 from PySide6.QtCore import Qt, QRect, QPointF, QRectF
 from PySide6.QtGui import (QFont, QIcon, QPixmap, QPainter, QColor, QPen,
@@ -133,33 +134,34 @@ def generate_logo(size=64):
 
 
 def _trim_transparent(pixmap, alpha_thresh=5):
-    """裁剪掉透明边缘，只保留有效内容区域
+    """裁剪掉透明边缘，只保留有效内容区域。
 
     alpha_thresh=5: 允许半透明的边缘像素（抗锯齿羽化）被保留，
     比之前的 10 更不激进，避免裁掉主体的羽化边缘。
     """
-    img = pixmap.toImage()
+    img = pixmap.toImage().convertToFormat(QImage.Format_RGBA8888)
     h, w = img.height(), img.width()
-    bbox = None
-    for y in range(h):
-        for x in range(w):
-            if img.pixelColor(x, y).alpha() > alpha_thresh:
-                bbox = [x, y, x, y]
-                break
-        if bbox:
-            break
-    if not bbox:
+    if w <= 0 or h <= 0:
         return pixmap
-    for y in range(bbox[1], h):
-        for x in range(w):
-            if img.pixelColor(x, y).alpha() > alpha_thresh:
-                if x < bbox[0]:
-                    bbox[0] = x
-                if x > bbox[2]:
-                    bbox[2] = x
-                if y > bbox[3]:
-                    bbox[3] = y
-    return pixmap.copy(bbox[0], bbox[1], bbox[2] - bbox[0] + 1, bbox[3] - bbox[1] + 1)
+    bpl = img.bytesPerLine()
+    raw_bytes = bytes(img.bits())
+    # 快速通道：四边只要有一处可见像素，边界框就是整张图，无需裁剪。
+    # 这样自带边框内容的 logo 不必同步导入 numpy 并扫描整张 1024px 图。
+    if (any(raw_bytes[x * 4 + 3] > alpha_thresh for x in range(w))
+            or any(raw_bytes[(h - 1) * bpl + x * 4 + 3] > alpha_thresh for x in range(w))
+            or any(raw_bytes[y * bpl + 3] > alpha_thresh for y in range(h))
+            or any(raw_bytes[y * bpl + (w - 1) * 4 + 3] > alpha_thresh for y in range(h))):
+        return pixmap
+
+    import numpy as np
+    raw = np.frombuffer(raw_bytes, dtype=np.uint8).reshape(h, bpl)
+    arr = raw[:, :w * 4].reshape(h, w, 4)
+    ys, xs = np.nonzero(arr[:, :, 3] > alpha_thresh)
+    if xs.size == 0:
+        return pixmap
+    x0, x1 = int(xs.min()), int(xs.max())
+    y0, y1 = int(ys.min()), int(ys.max())
+    return pixmap.copy(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
 
 
 def _add_padding(pixmap, padding_ratio=0.10):
@@ -192,12 +194,23 @@ def _remove_corner_background(pixmap, tolerance=30):
 
     PySide6 兼容：使用 bytes() 读取 QImage 数据，避免 ptr.setsize() 崩溃。
     """
-    from collections import deque
-    import numpy as np
-
     w, h = pixmap.width(), pixmap.height()
     if w < 4 or h < 4:
         return pixmap
+
+    # 快速通道：先用 QImage 看四个角。四角都不是白色（例如 logo.png 本身
+    # 已经是透明圆角）时直接返回，不必为一个判断同步导入 numpy 并拷贝整图。
+    probe = pixmap.toImage()
+    corners_probe = (
+        probe.pixelColor(0, 0), probe.pixelColor(w - 1, 0),
+        probe.pixelColor(0, h - 1), probe.pixelColor(w - 1, h - 1),
+    )
+    if not any(c.red() >= 210 and c.green() >= 210 and c.blue() >= 210
+               for c in corners_probe):
+        return pixmap
+
+    from collections import deque
+    import numpy as np
 
     # 1. 读入 numpy 数组（PySide6 兼容方式）
     img = pixmap.toImage().convertToFormat(QImage.Format_RGBA8888)
@@ -310,6 +323,19 @@ def _round_corners(pixmap, radius_ratio=0.20):
     return canvas
 
 
+@lru_cache(maxsize=2)
+def _build_logo_icon(include_padding):
+    """按「带内边距 / 紧凑」两种形态各构建一次 QIcon（结果缓存复用）。
+
+    QIcon 本身隐式共享；主程序、主窗口、托盘、设置面板拿到的是同一个图标，
+    不必每次调用都把 1024px 原图重新缩放成 7 种尺寸。
+    """
+    pixmap = _load_logo_pixmap_raw()
+    if pixmap is None:
+        return None
+    return _pixmap_to_icon(pixmap, include_padding=include_padding)
+
+
 def load_logo_icon(size=64):
     """加载 Logo：优先使用 assets/logo.png，回退到代码生成
 
@@ -318,10 +344,10 @@ def load_logo_icon(size=64):
       1. 去除四角背景色（适用于白底/纯色底图标）
       2. 在透明正方形画布上居中绘制，保证非正方形 logo 不出现白角
     """
-    pixmap = _load_logo_pixmap_raw()
-    if pixmap is None:
+    icon = _build_logo_icon(True)
+    if icon is None:
         return generate_logo(size)
-    return _pixmap_to_icon(pixmap, include_padding=True)
+    return icon
 
 
 def load_logo_icon_tight(size=64):
@@ -329,12 +355,13 @@ def load_logo_icon_tight(size=64):
 
     用于标题栏徽标、设置面板侧栏等需要图标充满显示区域的场景。
     """
-    pixmap = _load_logo_pixmap_raw()
-    if pixmap is None:
+    icon = _build_logo_icon(False)
+    if icon is None:
         return generate_logo(size)
-    return _pixmap_to_icon(pixmap, include_padding=False)
+    return icon
 
 
+@lru_cache(maxsize=1)
 def _load_logo_pixmap_raw():
     """从 assets/logo.png 读取原始 pixmap 并做背景清理"""
     logo_paths = [
